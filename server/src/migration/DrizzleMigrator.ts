@@ -84,17 +84,7 @@ export class DrizzleMigrator {
       );
       return { results: [] };
     }
-    const migration = migrations[migrationIndex]!;
-    if (migration.executedAt) {
-      this.logger.info(
-        'Already migrated to %s at %s, skipping',
-        name,
-        migration.executedAt.toISOString(),
-      );
-      return { results: [] };
-    }
-
-    // Find the pending migrations between the target and last migration, including the target
+    // A fork may have applied the target before adopting an earlier upstream migration.
     const pendingMigrations = migrations
       .slice(0, migrationIndex + 1)
       .filter((migration) => !migration.executedAt);

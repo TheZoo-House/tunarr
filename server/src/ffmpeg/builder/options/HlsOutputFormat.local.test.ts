@@ -14,6 +14,10 @@ import type { ISettingsDB } from '../../../db/interfaces/ISettingsDB.ts';
 import { instance, mock, when } from 'ts-mockito';
 import { GetLastPtsDurationTask } from '../../GetLastPtsDuration.ts';
 import { discoverFfmpegBinaries } from '../../../testing/ffmpeg/FfmpegIntegrationHelper.ts';
+import {
+  creditSkipPlayback,
+  resolveCreditSkip,
+} from '../../../util/creditSkip.ts';
 import { FrameState } from '../state/FrameState.ts';
 import { FrameSize } from '../types.ts';
 import { HlsOutputFormat } from './HlsOutputFormat.ts';
@@ -70,6 +74,7 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
     ['transcode', '24', '30'],
     ['transcode', '30', '24000/1001'],
     ['copy', '24', '30'],
+    ['credit-skip', '24', '24'],
   ])(
     '%s: %s to %s fps with appended processes',
     async (mode, firstRate, secondRate) => {
@@ -122,6 +127,23 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
         ).packets;
       }
       const playlist = path.join(dir, 'stream.m3u8');
+      const creditPlan =
+        mode === 'credit-skip'
+          ? resolveCreditSkip('movie', 20_000, [
+              {
+                duration: 20_000,
+                chapters: [
+                  { chapterType: 'outro', startTime: 8_000, endTime: 12_000 },
+                ],
+              },
+            ])
+          : undefined;
+      if (mode === 'credit-skip') {
+        expect(creditPlan?.segments).toEqual([
+          { startOffsetMs: 0, durationMs: 8_000 },
+          { startOffsetMs: 12_000, durationMs: 8_000 },
+        ]);
+      }
       function transcode(
         source: string,
         rate: string,
@@ -130,6 +152,9 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
       ) {
         const [numerator, denominator = '1'] = rate.split('/');
         const numericRate = Number(numerator) / Number(denominator);
+        const retained = creditPlan
+          ? creditSkipPlayback(creditPlan, first ? 0 : 8_000)
+          : undefined;
         const state = new FrameState({
           isAnamorphic: false,
           scaledSize: FrameSize.withDimensions(160, 90),
@@ -140,7 +165,16 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
           '-loglevel',
           'warning',
           '-y',
-          ...(mode === 'copy' ? [] : ['-ss', first ? '1.25' : '0.75']),
+          ...(mode === 'copy'
+            ? []
+            : [
+                '-ss',
+                retained
+                  ? String(retained.startOffsetMs / 1000)
+                  : first
+                    ? '1.25'
+                    : '0.75',
+              ]),
           '-i',
           source,
           '-map',
@@ -151,7 +185,7 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
             ? ['-c', 'copy']
             : [
                 '-t',
-                '8',
+                String((retained?.durationMs ?? 8_000) / 1000),
                 '-c:v',
                 'libx264',
                 '-preset',
@@ -231,7 +265,7 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
             '-i',
             `sine=frequency=${440 + index * 220}:sample_rate=48000`,
             '-t',
-            '10',
+            mode === 'credit-skip' ? '20' : '10',
             '-c:v',
             'libx264',
             '-preset',
@@ -265,7 +299,12 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
         const ptsOffset = pts + duration + 1;
         expect(Number.isFinite(ptsOffset)).toBe(true);
         evidence.ptsOffset = ptsOffset;
-        transcode(path.join(dir, 'source1.mp4'), secondRate, false, ptsOffset);
+        transcode(
+          path.join(dir, creditPlan ? 'source0.mp4' : 'source1.mp4'),
+          secondRate,
+          false,
+          ptsOffset,
+        );
         const after = segments(playlist);
         expect(after.slice(0, before.length)).toEqual(before);
         expect(after.length).toBeGreaterThan(before.length);
@@ -290,7 +329,9 @@ describe.skipIf(!binaries)('HLS generated A/V item boundaries', () => {
         );
         expect(continuous.stdout).toContain('progress=end');
         const frames = [...continuous.stdout.matchAll(/^frame=(\d+)/gm)].at(-1);
-        expect(Number(frames?.[1])).toBe(mode === 'copy' ? 540 : 432);
+        expect(Number(frames?.[1])).toBe(
+          mode === 'copy' ? 540 : creditPlan ? 384 : 432,
+        );
         // A coarse null encoder timebase may round distinct 30 fps PTS to
         // the same 24 fps tick. Compare it against the demuxed packet times.
         const coarse = decode(playlist, false);

@@ -1068,13 +1068,19 @@ test('auto-skip credits persists, survives omitted fields and restores manual li
       isFinal: true,
     },
   ]);
+  const program = createFakeProgramOrm({
+    uuid: id,
+    type: 'movie',
+    duration: 100_000,
+  });
   const programs = mock<ProgramDB>();
-  when(programs.getProgramsByIds(anything())).thenResolve([
-    createFakeProgramOrm({ uuid: id, type: 'movie', duration: 100_000 }),
-  ]);
+  when(programs.getProgramsByIds(anything())).thenResolve([program]);
+  const customShows = mock<CustomShowDB>();
+  const customShowId = v4();
+  when(customShows.getShowPrograms(customShowId)).thenResolve([program]);
   const helper = new SlotSchedulerHelper(
     drizzle,
-    instance(mock<CustomShowDB>()),
+    instance(customShows),
     instance(mock<FillerDB>()),
     instance(programs),
     instance(mock<SmartCollectionsDB>()),
@@ -1091,7 +1097,8 @@ test('auto-skip credits persists, survives omitted fields and restores manual li
     slots: [
       {
         id: v4(),
-        type: 'movie',
+        type: 'custom-show',
+        customShowId,
         order: 'next',
         direction: 'asc',
         startTime: 0,
@@ -1108,7 +1115,8 @@ test('auto-skip credits persists, survives omitted fields and restores manual li
     slots: [
       {
         id: v4(),
-        type: 'movie',
+        type: 'custom-show',
+        customShowId,
         order: 'next',
         direction: 'asc',
         weight: 1,
@@ -1134,12 +1142,12 @@ test('auto-skip credits persists, survives omitted fields and restores manual li
       schedule: randomSchedule,
     });
     for (const result of [time, random]) {
-      const content = result.lineup.find((item) => item.type === 'content');
+      const content = result.lineup.find((item) => item.type === 'custom');
       expect(content).toMatchObject({
         id,
         duration: autoSkipCredits ? 86_000 : 100_000,
       });
-      if (content?.type === 'content')
+      if (content?.type === 'custom')
         expect(Boolean(content.creditSkip)).toBe(autoSkipCredits);
     }
   }

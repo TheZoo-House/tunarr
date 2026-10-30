@@ -65,7 +65,8 @@ The maintainer cannot approve their own PRs on GitHub, so review agents record t
 ### Common Commands
 
 - Build and typecheck through Turbo (`pnpm turbo build`, `pnpm turbo typecheck`). Turbo rebuilds the packages a package depends on first.
-- To check a single package directly, run its own script (`pnpm typecheck` / `pnpm build` inside the package). These use `tsgo -p tsconfig.build.json`. Never run `npx tsc` directly, because it uses the wrong compiler and pulls in test files the build excludes.
+- To check a single package directly, run its own script (`pnpm typecheck` / `pnpm build` inside the package). These use `tsc -p tsconfig.build.json`. Never run a bare `tsc` without `-p tsconfig.build.json`, because the default `tsconfig.json` pulls in test files the build excludes.
+- Neither `pnpm typecheck` nor `tsconfig.json` covers `server/tests/`. Only `tsconfig.test.json` does, so typecheck changes there with `pnpm exec tsc --noEmit -p tsconfig.test.json` inside `server`.
 
 ```bash
 # Install dependencies
@@ -91,6 +92,9 @@ pnpm lint-changed
 
 # Run the typechecker
 pnpm turbo typecheck
+
+# Build the working tree into a Docker image and run it (see docker/test/)
+pnpm docker-test
 
 # Server-specific commands
 cd server
@@ -202,6 +206,7 @@ The web app uses a generated API client (`generated/`) created from the server's
 
 ## Testing
 
+- **Every code change ships with unit tests.** A bug fix adds a test that fails without the fix. If the logic sits in a private method or behind heavy dependencies, move it into a small exported function and test that.
 - **Vitest** is used for testing across all packages
 - Test files use `.test.ts` extension
 - Run tests with `pnpm turbo test` or `pnpm test:watch` for watch mode

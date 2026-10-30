@@ -171,7 +171,7 @@ describe('credit intervals', () => {
       sqlite.exec(
         readFileSync(
           new URL(
-            '../migration/db/sql/0053_auto_skip_credits.sql',
+            '../migration/db/sql/0054_auto_skip_credits.sql',
             import.meta.url,
           ),
           'utf8',
