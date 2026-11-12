@@ -41,6 +41,7 @@ export const DefaultChannel: MarkOptional<
   subtitlesEnabled: false,
   useEtvNext: false,
   streamSelectionProfileId: null,
+  autoSkipCredits: false,
 } as const;
 
 export const TranscodeResolutionOptions = [

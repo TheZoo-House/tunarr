@@ -82,6 +82,28 @@ const localSource: FakeSource = {
 };
 
 describe('POST /media-sources/:id/scan', () => {
+  test.each(['scan', 'libraries/all/scan', 'libraries/lib-shows/scan'])(
+    'passes quick mode through %s to the scan coordinator',
+    async (route) => {
+      const ctx = makeContext(plexSource);
+      const app = await buildApp(ctx);
+      try {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/media-sources/${mediaSourceId}/${route}?quick=true`,
+        });
+        expect(response.statusCode).toBe(202);
+        expect(ctx.mediaSourceScanCoordinator.add.mock.calls).toEqual(
+          (route === 'libraries/lib-shows/scan'
+            ? ['lib-shows']
+            : ['lib-movies', 'lib-shows']
+          ).map((libraryId) => [{ libraryId, forceScan: false, quick: true }]),
+        );
+      } finally {
+        await app.close();
+      }
+    },
+  );
   test('queues a scan for each enabled library of a remote source', async () => {
     const ctx = makeContext(plexSource);
     const app = await buildApp(ctx);
@@ -93,8 +115,8 @@ describe('POST /media-sources/:id/scan', () => {
 
     expect(response.statusCode).toBe(202);
     expect(ctx.mediaSourceScanCoordinator.add.mock.calls).toEqual([
-      [{ libraryId: 'lib-movies', forceScan: false }],
-      [{ libraryId: 'lib-shows', forceScan: false }],
+      [{ libraryId: 'lib-movies', forceScan: false, quick: false }],
+      [{ libraryId: 'lib-shows', forceScan: false, quick: false }],
     ]);
     expect(ctx.mediaSourceScanCoordinator.addLocal).not.toHaveBeenCalled();
     await app.close();
@@ -160,8 +182,8 @@ describe('POST /media-sources/:id/libraries/:libraryId/scan', () => {
 
     expect(response.statusCode).toBe(202);
     expect(ctx.mediaSourceScanCoordinator.add.mock.calls).toEqual([
-      [{ libraryId: 'lib-movies', forceScan: false }],
-      [{ libraryId: 'lib-shows', forceScan: false }],
+      [{ libraryId: 'lib-movies', forceScan: false, quick: false }],
+      [{ libraryId: 'lib-shows', forceScan: false, quick: false }],
     ]);
     await app.close();
   });
@@ -179,6 +201,7 @@ describe('POST /media-sources/:id/libraries/:libraryId/scan', () => {
     expect(ctx.mediaSourceScanCoordinator.add).toHaveBeenCalledExactlyOnceWith({
       libraryId: 'lib-shows',
       forceScan: false,
+      quick: false,
     });
     await app.close();
   });

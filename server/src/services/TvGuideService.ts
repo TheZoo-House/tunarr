@@ -1540,6 +1540,7 @@ export class TVGuideService {
       ).uuid,
       subtitlesEnabled: false,
       useEtvNext: false,
+      autoSkipCredits: false,
       streamSelectionProfileId: null,
     };
 

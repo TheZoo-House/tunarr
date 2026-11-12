@@ -80,6 +80,7 @@ function updateRequestToChannel(
     subtitlesEnabled: updateReq.subtitlesEnabled,
     useEtvNext: updateReq.useEtvNext,
     streamSelectionProfileId: updateReq.streamSelectionProfileId,
+    autoSkipCredits: updateReq.autoSkipCredits,
   } satisfies Partial<NewChannelOrm>;
 }
 
@@ -108,6 +109,7 @@ function createRequestToChannel(saveReq: SaveableChannel): NewChannelOrm {
     subtitlesEnabled: saveReq.subtitlesEnabled,
     useEtvNext: saveReq.useEtvNext,
     streamSelectionProfileId: saveReq.streamSelectionProfileId ?? null,
+    autoSkipCredits: saveReq.autoSkipCredits ?? false,
   } satisfies NewChannelOrm;
 }
 
@@ -273,6 +275,14 @@ export class BasicChannelRepository {
       await db.update((lineup) => {
         LineupRepository.applyOnDemandRequest(updateReq.onDemand, lineup);
       });
+    }
+
+    if (
+      Boolean(channel.autoSkipCredits) ||
+      updateReq.autoSkipCredits === true
+    ) {
+      const lineup = await this.lineupRepository.loadLineup(id);
+      await this.lineupRepository.saveLineup(id, { items: [...lineup.items] });
     }
 
     return {

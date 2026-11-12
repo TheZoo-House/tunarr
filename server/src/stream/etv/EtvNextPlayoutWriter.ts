@@ -515,7 +515,12 @@ export class EtvNextPlayoutWriter {
 
       const { lineupItem, channelContext } = lineupResult.get();
 
-      if (lineupItem.streamDuration >= MinResolvedItemMs) {
+      // Retained scenes are intentional content, even below the usual tail floor.
+      const retainedScene =
+        lineupItem.type === 'program' &&
+        lineupItem.creditSkip &&
+        lineupItem.streamDuration > 0;
+      if (lineupItem.streamDuration >= MinResolvedItemMs || retainedScene) {
         if (skips > 0) {
           this.logger.debug(
             'Channel %s folded %d item(s) worth %d ms into the transition at %d rather than transcoding them.',

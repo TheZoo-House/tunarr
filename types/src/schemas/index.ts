@@ -21,3 +21,5 @@ export * from './nativePlaybackSchemas.js';
 export * from './streamSelectionPreviewSchemas.js';
 export * from './streamSelectionSchema.js';
 export * from './troubleshootSchemas.js';
+
+export { CreditSkipSchema, type CreditSkip } from './lineupPrograms.js';

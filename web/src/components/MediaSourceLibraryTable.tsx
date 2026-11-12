@@ -1,5 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { HourglassTop, Radar, Refresh } from '@mui/icons-material';
+import { Bolt, HourglassTop, Radar, Refresh } from '@mui/icons-material';
 import {
   Box,
   Card,
@@ -70,7 +70,7 @@ const MediaSourceLibraryTableActionCell = ({
   const queryClient = useQueryClient();
 
   const startRefresh = useCallback(
-    (ev: React.MouseEvent, force: boolean = false) => {
+    (ev: React.MouseEvent, force: boolean = false, quick: boolean = false) => {
       ev.stopPropagation();
       ev.preventDefault();
       refreshLibraryMutation.mutate(
@@ -81,6 +81,7 @@ const MediaSourceLibraryTableActionCell = ({
           },
           query: {
             forceScan: force,
+            quick,
           },
         },
         {
@@ -143,6 +144,27 @@ const MediaSourceLibraryTableActionCell = ({
           </IconButton>
         </span>
       </Tooltip>
+      {!isScanning && library.mediaSource.type === 'plex' && (
+        <Tooltip
+          placement="top"
+          title={
+            library.isLocked
+              ? t`Scanning`
+              : t`Quick Scan: only items changed since the last scan`
+          }
+        >
+          <span>
+            <IconButton
+              disabled={library.isLocked}
+              aria-label={t`Quick Scan`}
+              size="small"
+              onClick={(e) => startRefresh(e, false, true)}
+            >
+              <Bolt />
+            </IconButton>
+          </span>
+        </Tooltip>
+      )}
       {!isScanning && (
         <Tooltip
           placement="top"
@@ -247,7 +269,8 @@ export const MediaSourceLibraryTable = () => {
   const { data: mediaSources } = useMediaSources();
   const tableSettings = useStoreBackedTableSettings(TableName);
   const theme = useTheme();
-  const smallViewport = useMediaQuery(theme.breakpoints.down('sm'));
+  // Keep library names and scan actions together until the table fits.
+  const smallViewport = useMediaQuery(theme.breakpoints.down('lg'));
   const [showDisabled, setShowDisabled] = useState(true);
 
   const navigateToLibrary = useCallback(

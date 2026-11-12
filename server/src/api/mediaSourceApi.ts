@@ -453,6 +453,7 @@ export const mediaSourceRouter: RouterPluginAsyncCallback = async (
         params: BasicIdParamSchema,
         querystring: z.object({
           forceScan: TruthyQueryParam.optional(),
+          quick: TruthyQueryParam.optional(),
         }),
         response: {
           202: z.void(),
@@ -480,6 +481,7 @@ export const mediaSourceRouter: RouterPluginAsyncCallback = async (
         mediaSource,
         libraries,
         !!req.query.forceScan,
+        !!req.query.quick,
       );
 
       return res.status(202).send();
@@ -496,6 +498,7 @@ export const mediaSourceRouter: RouterPluginAsyncCallback = async (
         }),
         querystring: z.object({
           forceScan: TruthyQueryParam.optional(),
+          quick: TruthyQueryParam.optional(),
         }),
         response: {
           202: z.void(),
@@ -530,6 +533,7 @@ export const mediaSourceRouter: RouterPluginAsyncCallback = async (
         mediaSource,
         libraries,
         !!req.query.forceScan,
+        !!req.query.quick,
       );
 
       return res.status(202).send();
@@ -977,6 +981,7 @@ export const mediaSourceRouter: RouterPluginAsyncCallback = async (
     mediaSource: MediaSourceWithRelations,
     libraries: MediaSourceWithRelations['libraries'],
     forceScan: boolean,
+    quick: boolean,
   ) {
     if (mediaSource.type === 'local') {
       const result = await coordinator.addLocal({
@@ -996,6 +1001,7 @@ export const mediaSourceRouter: RouterPluginAsyncCallback = async (
       const result = await coordinator.add({
         libraryId: library.uuid,
         forceScan,
+        quick,
       });
       if (!result) {
         logger.error(

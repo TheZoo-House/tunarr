@@ -784,6 +784,26 @@ describe('the never-fail invariant', () => {
 });
 
 describe('items under the floor', () => {
+  test('keeps a sub-second scene retained after credit skipping', async () => {
+    const retained = programItem(500);
+    if (retained.type !== 'program')
+      throw new Error('Expected a program fixture');
+    retained.startOffset = 90_000;
+    retained.creditSkip = {
+      sourceStartOffsetMs: 0,
+      sourceDurationMs: 100_000,
+      segments: [{ startOffsetMs: 90_000, durationMs: 500 }],
+    };
+    const { writer, programCalculator } = makeWriter({
+      items: [retained, programItem(600_000)],
+    });
+
+    const { item } = await writer.resolveDynamicItem({ channel, startMs });
+
+    expect(item.source).toMatchObject({ source_type: 'local' });
+    expect(Date.parse(item.finish) - Date.parse(item.start)).toBe(500);
+    expect(programCalculator.getCurrentLineupItem).toHaveBeenCalledTimes(1);
+  });
   test('takes an item exactly at the floor', async () => {
     const { writer } = makeWriter({ items: [programItem(MinResolvedItemMs)] });
 
