@@ -1,6 +1,11 @@
+import { getApiChannelsByIdScheduleQueryKey } from '@/generated/@tanstack/react-query.gen.ts';
 import { DefaultChannel } from '@/helpers/constants.ts';
 import { setCurrentChannel } from '@/store/channelEditor/actions.ts';
-import { renderWithProviders, screen } from '@/test/utils.tsx';
+import {
+  renderWithProviders,
+  screen,
+  seededQueryClient,
+} from '@/test/utils.tsx';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import type { Channel, SaveableChannel } from '@tunarr/types';
@@ -34,7 +39,7 @@ function Form({
     <LocalizationProvider dateAdapter={AdapterDayjs}>
       <FormProvider {...form}>
         <form onSubmit={form.handleSubmit(submit)}>
-          <ChannelPropertiesEditor />
+          <ChannelPropertiesEditor isNew={false} />
           <button type="submit">Save</button>
         </form>
       </FormProvider>
@@ -51,6 +56,14 @@ describe('auto-skip credits channel control', () => {
       const submit = vi.fn();
       const { user } = renderWithProviders(
         <Form initial={initial} submit={submit} />,
+        {
+          queryClient: seededQueryClient([
+            [
+              getApiChannelsByIdScheduleQueryKey({ path: { id: initial.id } }),
+              { rebuildEachCycle: false },
+            ],
+          ]),
+        },
       );
       const toggle = screen.getByRole('checkbox', {
         name: 'Auto-skip credits',

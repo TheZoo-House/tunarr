@@ -1,11 +1,14 @@
 import { scheduleCreditSkips } from '../../util/creditSkip.ts';
-import type { TimeSlotScheduleResult } from '@tunarr/types/api';
 import { TimeSlotScheduleSchema } from '@tunarr/types/api';
 import dayjs from 'dayjs';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod/v4';
 import { SlotSchedulerHelper } from './SlotSchedulerHelper.ts';
-import { scheduleTimeSlots } from './TimeSlotService.ts';
+import { SlotIteratorStateSchema } from './slotIteratorState.ts';
+import {
+  scheduleTimeSlots,
+  type TimeSlotCycleResult,
+} from './TimeSlotService.ts';
 
 export const ChannelTimeSlotScheduleRequest = z.object({
   type: z.literal('channel'),
@@ -18,6 +21,14 @@ export const ChannelTimeSlotScheduleRequest = z.object({
   // cannot play. Regeneration leaves it off so stored schedules keep playing.
   strictValidation: z.boolean().optional(),
   autoSkipCredits: z.boolean().optional(),
+  // Set when building one cycle of a rebuilding channel. See SlotCycleOptions.
+  iteratorState: SlotIteratorStateSchema.optional(),
+  // Epoch milliseconds.
+  endTime: z.number().int().optional(),
+  // Return restart points inside the build. See SlotCycleOptions.
+  checkpoints: z.boolean().optional(),
+  // Shuffle slots keep their own seed. See SlotCycleOptions.
+  stableShuffle: z.boolean().optional(),
 });
 
 export type ChannelTimeSlotScheduleRequest = z.infer<
@@ -35,6 +46,14 @@ export const ProgramsTimeSlotScheduleRequest = z.object({
   // cannot play. Regeneration leaves it off so stored schedules keep playing.
   strictValidation: z.boolean().optional(),
   autoSkipCredits: z.boolean().optional(),
+  // Set when building one cycle of a rebuilding channel. See SlotCycleOptions.
+  iteratorState: SlotIteratorStateSchema.optional(),
+  // Epoch milliseconds.
+  endTime: z.number().int().optional(),
+  // Return restart points inside the build. See SlotCycleOptions.
+  checkpoints: z.boolean().optional(),
+  // Shuffle slots keep their own seed. See SlotCycleOptions.
+  stableShuffle: z.boolean().optional(),
 });
 
 export type ProgramsTimeSlotScheduleRequest = z.infer<
@@ -59,7 +78,7 @@ export class TimeSlotSchedulerService {
 
   async schedule(
     request: TimeSlotScheduleServiceRequest,
-  ): Promise<TimeSlotScheduleResult> {
+  ): Promise<TimeSlotCycleResult> {
     const slotPrograms =
       await this.slotSchedulerHelper.collectSlotProgramming(request);
 
@@ -76,6 +95,13 @@ export class TimeSlotSchedulerService {
       request.seed,
       request.discardCount ?? 0,
       request.startTime ? dayjs(request.startTime) : undefined,
+      {
+        iteratorState: request.iteratorState,
+        endTime:
+          request.endTime !== undefined ? dayjs(request.endTime) : undefined,
+        checkpoints: request.checkpoints,
+        stableShuffle: request.stableShuffle,
+      },
     );
     return {
       ...result,

@@ -7,7 +7,7 @@ import type { OnDemandChannelService } from '@/services/OnDemandChannelService.j
 import type { ProgramStream } from '@/stream/ProgramStream.js';
 import type { StreamProgramCalculator } from '@/stream/StreamProgramCalculator.js';
 import { Result } from '@/types/result.js';
-import type retry from 'async-retry';
+import { wait } from '@/util/index.js';
 import dayjs from 'dayjs';
 import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -17,6 +17,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { StartWaitCapMs } from './BaseHlsSession.js';
 import type { HlsSessionOptions } from './HlsSession.js';
 import { HlsSession } from './HlsSession.js';
 import type { Cue } from './HlsSubtitlePlaylist.js';
@@ -41,16 +42,7 @@ vi.mock('@/stream/ConnectionTracker.ts', () => ({
   },
 }));
 
-// Keep the real readiness predicate and retry exhaustion, but not its 15s delay.
-vi.mock('async-retry', async (importOriginal) => {
-  const actual = await importOriginal<{ default: typeof retry }>();
-  return {
-    default: (
-      fn: Parameters<typeof retry>[0],
-      options: Parameters<typeof retry>[1],
-    ) => actual.default(fn, { ...options, minTimeout: 1, maxTimeout: 1 }),
-  };
-});
+vi.mock('@/util/index.js', { spy: true });
 
 class ReadinessHlsSession extends HlsSession {
   begin() {
@@ -195,6 +187,23 @@ describe('HlsSession subtitle readiness', () => {
     return fixture.session;
   }
 
+  async function expectReadinessTimeout(session: ReadinessHlsSession) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.mocked(wait).mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + StartWaitCapMs);
+    });
+    try {
+      const result = await session.ready();
+      expect(result.isFailure() && result.error.cause).toHaveProperty(
+        'message',
+        `Stream was not ready after ${StartWaitCapMs}ms`,
+      );
+    } finally {
+      vi.mocked(wait).mockReset();
+      vi.useRealTimers();
+    }
+  }
+
   test.each(['no subtitle cues', 'late first cue'])(
     'normal HLS is ready without a physical subtitle playlist: %s',
     async (scenario) => {
@@ -252,14 +261,14 @@ describe('HlsSession subtitle readiness', () => {
           fs.unlink(path.join(session.workingDirectory, filename)),
         ),
       );
-      expect((await session.ready()).isFailure()).toBe(true);
+      await expectReadinessTimeout(session);
     },
   );
 
   test('direct-v2 still requires its physical subtitle playlist when selected', async () => {
     const session = await begin('hls_direct_v2');
     await writeVideo(session);
-    expect((await session.ready()).isFailure()).toBe(true);
+    await expectReadinessTimeout(session);
   });
 
   test('direct-v2 becomes ready with its physical subtitle playlist', async () => {

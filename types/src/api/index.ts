@@ -42,6 +42,7 @@ import {
 import { MaterializedSlot, RandomSlotScheduleSchema } from './RandomSlots.js';
 import { MaterializedTimeSlot, TimeSlotScheduleSchema } from './TimeSlots.js';
 
+export * from './AutoChannel.js';
 export * from './CommonSlots.js';
 export * from './RandomSlots.js';
 export * from './Scheduling.js';
@@ -174,6 +175,9 @@ export const TimeBasedProgramLineupSchema = z.object({
   schedule: TimeSlotScheduleSchema,
   seed: z.number().array().optional(),
   discardCount: z.number().optional(),
+  // Rebuild the schedule at every cycle boundary instead of looping the saved
+  // items. Omitted keeps the channel's current setting.
+  rebuildEachCycle: z.boolean().optional(),
 });
 
 export const RandomSlotProgramLineupSchema = z.object({
@@ -182,6 +186,9 @@ export const RandomSlotProgramLineupSchema = z.object({
   schedule: RandomSlotScheduleSchema,
   seed: z.number().array().optional(),
   discardCount: z.number().optional(),
+  // Rebuild the schedule at every cycle boundary instead of looping the saved
+  // items. Omitted keeps the channel's current setting.
+  rebuildEachCycle: z.boolean().optional(),
 });
 
 export const UpdateChannelProgrammingRequestSchema = z.discriminatedUnion(
