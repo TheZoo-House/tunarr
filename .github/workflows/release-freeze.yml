@@ -1,0 +1,19 @@
+name: Release freeze
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  status:
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          mode: pull-request
