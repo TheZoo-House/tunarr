@@ -628,6 +628,133 @@ describe('HlsSession', () => {
   });
 });
 
+describe('subtitle windows at program boundaries', () => {
+  let tmpDir: tmp.DirResult;
+
+  beforeEach(() => {
+    tmpDir = tmp.dirSync({ unsafeCleanup: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    tmpDir.removeCallback();
+  });
+
+  // Each retained span of a credit-skipped program is its own ffmpeg run cut
+  // with -t. ffmpeg still writes a cue that starts before the cut with its
+  // full source end, which used to keep it on screen over the next program.
+  test('ends an outgoing cue where its program span ends', async () => {
+    // The first program's video ends at 4 s, so the next starts at 4 s.
+    vi.spyOn(GetSegmentStreamEndsTask.prototype, 'run').mockResolvedValue(
+      Result.success({ nonAudioEnd: 4 * 90_000 - 1 }),
+    );
+
+    const programs = [
+      {
+        segment: '#EXTINF:4.000000,\ndata000000.ts\n',
+        cues: ['00:03.500 --> 00:06.000', 'Outgoing'],
+      },
+      {
+        segment: '#EXT-X-DISCONTINUITY\n#EXTINF:4.000000,\ndata000001.ts\n',
+        cues: ['00:04.500 --> 00:07.500', 'Incoming'],
+      },
+    ];
+    // The run loop holds here, in the third program's setup, until teardown.
+    const thirdSetup = Promise.withResolvers<void>();
+    const thirdProgram = Promise.withResolvers<Result<unknown>>();
+    const transcodeSession = {
+      streamDuration: dayjs.duration(4, 'seconds'),
+      kill: vi.fn(),
+      wait: vi.fn(() => Promise.resolve({ code: 0, signal: null })),
+      exited: Promise.resolve(),
+    };
+    let started = 0;
+    const programStream = {
+      on: vi.fn(),
+      setup: vi.fn(() => {
+        if (programStream.setup.mock.calls.length <= programs.length) {
+          return Promise.resolve(Result.success(transcodeSession));
+        }
+        thirdSetup.resolve();
+        return thirdProgram.promise;
+      }),
+      start: vi.fn(async () => {
+        const program = programs[started];
+        if (!program) {
+          return;
+        }
+        const dir = session.workingDirectory;
+        const n = String(started).padStart(6, '0');
+        await fs.appendFile(
+          path.join(dir, 'stream.m3u8'),
+          (started === 0 ? '#EXTM3U\n#EXT-X-TARGETDURATION:4\n' : '') +
+            program.segment,
+        );
+        await fs.writeFile(path.join(dir, `data${n}.ts`), '');
+        await fs.writeFile(
+          path.join(dir, `sub${n}.vtt`),
+          `WEBVTT\n\n${program.cues.join('\n')}\n`,
+        );
+        started++;
+      }),
+      renditions: undefined,
+      transcodeSession,
+    };
+
+    const session = new HlsSession(
+      {
+        uuid: channelUuid,
+        transcodeConfig: { audioFormat: 'copy' },
+      } as ChannelOrmWithTranscodeConfig,
+      {
+        streamMode: 'hls',
+        initialSegmentCount: 2,
+        transcodeDirectory: tmpDir.name,
+      },
+      {
+        getCurrentLineupItem: vi.fn(() =>
+          Promise.resolve(
+            Result.success({
+              lineupItem: { streamDuration: 4_000, duration: 4_000 },
+              channelContext: {},
+              sourceChannel: {},
+            }),
+          ),
+        ),
+      } as unknown as StreamProgramCalculator,
+      {} as ISettingsDB,
+      {
+        getLiveTimestamp: vi.fn(() => Promise.resolve(Date.now())),
+      } as unknown as OnDemandChannelService,
+      (() => programStream as unknown as ProgramStream) as (
+        ctx: PlayerContext,
+        fmt: OutputFormat,
+      ) => ProgramStream,
+    );
+    const internals = session as unknown as {
+      startInternal(): Promise<void>;
+      runLoop(): Promise<void>;
+    };
+    const runLoop = vi.spyOn(internals, 'runLoop');
+
+    try {
+      await internals.startInternal();
+      // Both programs are written once the third program starts setup.
+      await thirdSetup.promise;
+
+      const outgoing = await session.subtitleWindow(0);
+      expect(outgoing).toContain('00:03.500 --> 00:00:04.000\nOutgoing');
+      const incoming = await session.subtitleWindow(1);
+      expect(incoming).toContain('00:04.500 --> 00:07.500\nIncoming');
+      expect(incoming).not.toContain('Outgoing');
+    } finally {
+      await session.stop({ waitForExit: false });
+      thirdProgram.resolve(Result.success(transcodeSession));
+      await runLoop.mock.results[0]?.value;
+    }
+  });
+});
+
 describe('nextProgramPtsOffset', () => {
   test('starts the next audio where the previous audio ended', () => {
     // Audio ends 360 ticks after video, and AAC places its first packet 1920

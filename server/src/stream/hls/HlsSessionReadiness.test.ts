@@ -236,6 +236,7 @@ describe('HlsSession subtitle readiness', () => {
     expect(parseCues((await session.subtitleWindow(21)) ?? '')).toEqual([
       {
         start: 86.666,
+        end: 89.5,
         block: '00:01:26.666 --> 00:01:29.500\nLate forced cue',
       },
     ]);
