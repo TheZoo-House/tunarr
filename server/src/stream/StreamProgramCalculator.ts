@@ -27,7 +27,7 @@ import { ProgramPlayHistoryDB } from '../db/ProgramPlayHistoryDB.ts';
 import { OneWeekMillis } from '../ffmpeg/builder/constants.ts';
 import type { IFillerPicker } from '../services/interfaces/IFillerPicker.ts';
 import { WrappedError } from '../types/errors.ts';
-import { creditSkipPlayback } from '../util/creditSkip.ts';
+import { creditSkipDuration, creditSkipPlayback } from '../util/creditSkip.ts';
 import { devAssert } from '../util/debug.ts';
 import { isNonEmptyString } from '../util/index.js';
 import { wereThereTooManyAttempts } from './StreamThrottler.js';
@@ -670,13 +670,17 @@ export function calculateStreamDuration(
     // Mark how far 'into' the program we are.
     timeElapsed = elapsed - foundOffset;
     const program = lineup.items[programIndex]!;
-    // Skip the tail of a long program when little of it remains. A program
-    // within 2x the slack is never skipped, or it would never air at all.
-    if (
-      !(program.type === 'content' && program.creditSkip) &&
-      program.durationMs > 2 * slackAmount &&
-      timeElapsed > program.durationMs - slackAmount
-    ) {
+    const remaining = program.durationMs - timeElapsed;
+    // The HLS cursor and FFmpeg seek use whole milliseconds. Treat the tail
+    // of a valid retained span as finished when it cannot advance that cursor.
+    const skipTail =
+      program.type === 'content' && program.creditSkip
+        ? timeElapsed > 0 &&
+          remaining >= 0 &&
+          remaining < 1 &&
+          creditSkipDuration(program.creditSkip) === program.durationMs
+        : program.durationMs > 2 * slackAmount && remaining < slackAmount;
+    if (skipTail) {
       timeElapsed = 0;
       currentProgramIndex = (programIndex + 1) % lineup.items.length;
     }
