@@ -3795,6 +3795,7 @@ export type GetApiChannelsByIdProgrammingResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -3812,6 +3813,7 @@ export type GetApiChannelsByIdProgrammingResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -4356,6 +4358,7 @@ export type PostApiChannelsByIdProgrammingData = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -4928,6 +4931,7 @@ export type PostApiChannelsByIdProgrammingResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -4945,6 +4949,7 @@ export type PostApiChannelsByIdProgrammingResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -6305,6 +6310,7 @@ export type GetChannelFallbacksResponses = {
         icon?: string;
         id: string;
         startOffsetMs?: number;
+        sourceSpanDurationMs?: number;
         creditSkip?: {
             sourceStartOffsetMs: number;
             sourceDurationMs: number;
@@ -6360,6 +6366,7 @@ export type GetApiChannelsAllLineupsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -6395,6 +6402,7 @@ export type GetApiChannelsAllLineupsResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -6494,6 +6502,7 @@ export type GetApiChannelsByIdLineupResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -6529,6 +6538,7 @@ export type GetApiChannelsByIdLineupResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -6613,6 +6623,7 @@ export type GetApiChannelsByIdNowPlayingResponses = {
         icon?: string;
         id: string;
         startOffsetMs?: number;
+        sourceSpanDurationMs?: number;
         creditSkip?: {
             sourceStartOffsetMs: number;
             sourceDurationMs: number;
@@ -6648,6 +6659,7 @@ export type GetApiChannelsByIdNowPlayingResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -7023,6 +7035,7 @@ export type PostApiChannelsByChannelIdScheduleTimeSlotsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -7083,6 +7096,7 @@ export type PostApiChannelsByChannelIdScheduleTimeSlotsResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -7366,6 +7380,7 @@ export type PostApiChannelsByChannelIdScheduleSlotsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -7426,6 +7441,7 @@ export type PostApiChannelsByChannelIdScheduleSlotsResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -7554,6 +7570,7 @@ export type GetApiCustomShowsResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -7586,6 +7603,7 @@ export type CreateCustomShowData = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -7647,6 +7665,7 @@ export type CreateCustomShowResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -7744,6 +7763,7 @@ export type GetApiCustomShowsByIdResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -7776,6 +7796,7 @@ export type PutApiCustomShowsByIdData = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -7842,6 +7863,7 @@ export type PutApiCustomShowsByIdResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -7907,6 +7929,7 @@ export type GetApiCustomShowsByIdProgramsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -7977,6 +8000,7 @@ export type SyncCustomShowResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -8021,6 +8045,7 @@ export type GetApiFillerListsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -8052,6 +8077,7 @@ export type GetApiFillerListsResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -8078,6 +8104,7 @@ export type PostApiFillerListsData = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -8109,6 +8136,7 @@ export type PostApiFillerListsData = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -8202,6 +8230,7 @@ export type GetApiFillerListsByIdResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -8233,6 +8262,7 @@ export type GetApiFillerListsByIdResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -8259,6 +8289,7 @@ export type PutApiFillerListsByIdData = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -8290,6 +8321,7 @@ export type PutApiFillerListsByIdData = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -8339,6 +8371,7 @@ export type PutApiFillerListsByIdResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -8370,6 +8403,7 @@ export type PutApiFillerListsByIdResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -8413,6 +8447,7 @@ export type GetApiFillerListsByIdProgramsResponses = {
         icon?: string;
         id: string;
         startOffsetMs?: number;
+        sourceSpanDurationMs?: number;
         creditSkip?: {
             sourceStartOffsetMs: number;
             sourceDurationMs: number;
@@ -8444,6 +8479,7 @@ export type GetApiFillerListsByIdProgramsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -8557,6 +8593,7 @@ export type GetApiProgramsByIdDescendantsResponses = {
         icon?: string;
         id: string;
         startOffsetMs?: number;
+        sourceSpanDurationMs?: number;
         creditSkip?: {
             sourceStartOffsetMs: number;
             sourceDurationMs: number;
@@ -9645,6 +9682,7 @@ export type GetApiMediaLibrariesByLibraryIdProgramsResponses = {
             icon?: string;
             id: string;
             startOffsetMs?: number;
+            sourceSpanDurationMs?: number;
             creditSkip?: {
                 sourceStartOffsetMs: number;
                 sourceDurationMs: number;
@@ -11490,6 +11528,7 @@ export type GetApiGuideChannelsResponses = {
                 icon?: string;
                 id: string;
                 startOffsetMs?: number;
+                sourceSpanDurationMs?: number;
                 creditSkip?: {
                     sourceStartOffsetMs: number;
                     sourceDurationMs: number;
@@ -11525,6 +11564,7 @@ export type GetApiGuideChannelsResponses = {
                     icon?: string;
                     id: string;
                     startOffsetMs?: number;
+                    sourceSpanDurationMs?: number;
                     creditSkip?: {
                         sourceStartOffsetMs: number;
                         sourceDurationMs: number;

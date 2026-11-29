@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'vitest';
+import { ManualProgramLineupSchema } from '@tunarr/types/api';
 import { calculateStreamDuration } from '../stream/StreamProgramCalculator.ts';
+import { condensedProgramToLineupItem } from './channel/lineupItemConversion.ts';
 import type {
   ContentItem,
   Lineup,
   LineupItem,
   OfflineItem,
 } from './derived_types/Lineup.ts';
+import { LineupSchema } from './derived_types/Lineup.ts';
 import {
   rebaseChannelStartTime,
   reconcileLineupDurations,
@@ -40,6 +43,44 @@ const lineupOf = (items: ReadonlyArray<LineupItem>): Lineup => ({
 });
 
 describe('reconcileLineupDurations', () => {
+  test.each([
+    { programDuration: 2_000, expectedDuration: 400 },
+    { programDuration: 350, expectedDuration: 250 },
+  ])(
+    'preserves an explicit source span when media duration is $programDuration ms',
+    ({ programDuration, expectedDuration }) => {
+      const request = ManualProgramLineupSchema.parse({
+        type: 'manual',
+        lineup: [
+          {
+            type: 'content',
+            id: 'clip',
+            duration: 400,
+            startOffsetMs: 100,
+            sourceSpanDurationMs: 400,
+          },
+        ],
+      });
+      const lineup = LineupSchema.parse(
+        lineupOf(request.lineup.map(condensedProgramToLineupItem)),
+      );
+
+      const reconciled = reconcileLineupDurations(
+        lineup.items,
+        new Map([['clip', programDuration]]),
+      );
+
+      expect(reconciled.items).toMatchObject([
+        {
+          id: 'clip',
+          startOffsetMs: 100,
+          durationMs: expectedDuration,
+          sourceSpanDurationMs: 400,
+        },
+      ]);
+    },
+  );
+
   test.each([120_000, 55_000, 35_000])(
     'reconciles credit-skipped mid-roll source spans at %d ms and matches save preparation',
     async (duration) => {

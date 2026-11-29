@@ -11,6 +11,7 @@ export function condensedProgramToLineupItem(
         id: p.id,
         durationMs: p.duration,
         startOffsetMs: p.startOffsetMs,
+        sourceSpanDurationMs: p.sourceSpanDurationMs,
         creditSkip: p.creditSkip,
       };
     case 'custom':
