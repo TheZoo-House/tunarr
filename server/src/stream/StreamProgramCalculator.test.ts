@@ -972,14 +972,8 @@ describe('StreamProgramCalculator', () => {
   });
 });
 
-baseTest(
-  'credit skipping seeks within retained scenes, stops at credit boundaries, and advances on the effective clock',
-  async () => {
-    const fillerDB = mock<IFillerListDB>();
-    const channelDB = mock<IChannelDB>();
-    const programDB = mock<IProgramDB>();
-    const fillerPicker = mock<IFillerPicker>();
-    const playHistoryDB = mock<ProgramPlayHistoryDB>();
+describe('credit-skipped playback', () => {
+  function makeCreditSkippedMovie() {
     const creditSkip = resolveCreditSkip('movie', 100_000, [
       {
         duration: 100_000,
@@ -990,15 +984,23 @@ baseTest(
       },
     ]);
     if (!creditSkip) throw new Error('Invalid credit plan');
+    return {
+      type: 'content',
+      id: 'movie',
+      durationMs: 86_000,
+      creditSkip,
+    } as const;
+  }
+
+  function makeLookup(items: LineupItem[]) {
+    const channelDB = mock<IChannelDB>();
+    const programDB = mock<IProgramDB>();
     const channelId = faker.string.uuid();
-    const items: LineupItem[] = [
-      { type: 'content', id: 'movie', durationMs: 86_000, creditSkip },
-      { type: 'content', id: 'next', durationMs: 30_000 },
-    ];
     const startTime = 1_000_000;
+    const startTimeOffsets = calculateStartTimeOffsets(items);
     const channel = createChannelOrm({
       uuid: channelId,
-      duration: 116_000,
+      duration: sumBy(items, (item) => item.durationMs),
       startTime,
       autoSkipCredits: true,
     });
@@ -1007,55 +1009,106 @@ baseTest(
       version: 6,
       lastUpdated: 1,
       items,
-      startTimeOffsets: calculateStartTimeOffsets(items),
+      startTimeOffsets,
     });
-    for (const id of ['movie', 'next']) {
-      when(programDB.getStreamProgramById(id)).thenResolve(
+    for (const item of items) {
+      if (item.type !== 'content') continue;
+      when(programDB.getStreamProgramById(item.id)).thenResolve(
         createFakeProgram({
-          uuid: id,
+          uuid: item.id,
           type: 'movie',
-          duration: id === 'movie' ? 100_000 : 30_000,
+          duration: item.creditSkip?.sourceDurationMs ?? item.durationMs,
           mediaSourceId: tag<MediaSourceId>('source'),
         }),
       );
     }
-    when(
-      playHistoryDB.isProgramCurrentlyPlaying(
-        anything(),
-        anything(),
-        anything(),
-      ),
-    ).thenResolve(true);
     const calculator = new StreamProgramCalculator(
-      instance(fillerDB),
+      instance(mock<IFillerListDB>()),
       instance(channelDB),
       instance(programDB),
-      instance(fillerPicker),
-      instance(playHistoryDB),
+      instance(mock<IFillerPicker>()),
+      instance(mock<ProgramPlayHistoryDB>()),
     );
-    const nativeItems = [];
-    for (const [elapsed, id, sourceOffset, remaining] of [
-      [79_000, 'movie', 79_000, 1_000],
-      [80_000, 'movie', 90_000, 4_000],
-      [83_500, 'movie', 93_500, 500],
-      [84_000, 'movie', 98_000, 2_000],
-      [85_750, 'movie', 99_750, 250],
-      [86_000, 'next', 0, 30_000],
-      [116_000, 'movie', 0, 80_000],
-    ] as const) {
-      const result = (
-        await calculator.getCurrentLineupItem({
-          channelId,
-          startTime: startTime + elapsed,
-          allowSkip: true,
-        })
-      ).get();
-      expect(result.lineupItem).toMatchObject({
-        type: 'program',
-        program: { uuid: id },
-        startOffset: sourceOffset,
-        streamDuration: remaining,
+    return async (elapsed: number) => {
+      const result = await calculator.getCurrentLineupItem({
+        channelId,
+        startTime: startTime + elapsed,
+        allowSkip: true,
+        recordPlayHistory: false,
       });
+      return result.get().lineupItem;
+    };
+  }
+
+  baseTest(
+    'seeks within retained scenes and advances at exact credit and cycle boundaries',
+    async () => {
+      const lookup = makeLookup([
+        makeCreditSkippedMovie(),
+        { type: 'content', id: 'next', durationMs: 30_000 },
+      ]);
+      for (const [elapsed, id, sourceOffset, remaining] of [
+        [79_000, 'movie', 79_000, 1_000],
+        [80_000, 'movie', 90_000, 4_000],
+        [83_500, 'movie', 93_500, 500],
+        [84_000, 'movie', 98_000, 2_000],
+        [85_750, 'movie', 99_750, 250],
+        [86_000, 'next', 0, 30_000],
+        [116_000, 'movie', 0, 80_000],
+      ] as const) {
+        expect(await lookup(elapsed)).toMatchObject({
+          type: 'program',
+          program: { uuid: id },
+          startOffset: sourceOffset,
+          streamDuration: remaining,
+        });
+      }
+    },
+  );
+
+  baseTest.each([
+    { next: 'marked', fraction: 0.25, wraps: false, remaining: 80_000 },
+    { next: 'unmarked', fraction: 0.75, wraps: false, remaining: 30_000 },
+    { next: 'lead-in', fraction: 0.25, wraps: true, remaining: 10_000.25 },
+  ])('handoff to $next crosses a fractional boundary', async (row) => {
+    const movie = makeCreditSkippedMovie();
+    const items: LineupItem[] = [
+      { type: 'content', id: 'lead-in', durationMs: 10_000 + row.fraction },
+      movie,
+    ];
+    if (!row.wraps) {
+      items.push(
+        row.next === 'marked'
+          ? { ...movie, id: row.next }
+          : { type: 'content', id: row.next, durationMs: row.remaining },
+      );
     }
-  },
-);
+    const lookup = makeLookup(items);
+    const previous = await lookup(95_000);
+
+    // HLS advances the whole-millisecond cursor by the negotiated duration.
+    const next = dayjs(95_000).add(dayjs.duration(previous.streamDuration));
+    expect(+next).toBeGreaterThan(95_000);
+    expect(await lookup(+next)).toMatchObject({
+      type: 'program',
+      program: { uuid: row.next },
+      startOffset: 0,
+      streamDuration: row.remaining,
+    });
+  });
+
+  baseTest(
+    'rejects a retained plan that is shorter than its lineup item',
+    async () => {
+      const movie = makeCreditSkippedMovie();
+      const lookup = makeLookup([
+        { ...movie, durationMs: movie.durationMs + 0.25 },
+        { type: 'content', id: 'next', durationMs: 30_000 },
+      ]);
+
+      await expect(lookup(86_000)).rejects.toThrow(
+        'Credit-skip playback offset is outside the retained content',
+      );
+    },
+  );
+});

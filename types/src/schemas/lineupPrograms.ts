@@ -92,6 +92,7 @@ export const CondensedContentProgramSchema = BaseProgramSchema.extend({
   id: z.string(),
   duration: z.number().min(0),
   startOffsetMs: z.number().nonnegative().optional(),
+  sourceSpanDurationMs: z.number().positive().optional(),
   creditSkip: CreditSkipSchema.optional(),
 });
 

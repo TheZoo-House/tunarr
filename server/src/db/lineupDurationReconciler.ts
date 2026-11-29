@@ -129,6 +129,13 @@ function targetDuration(
     return;
   }
 
+  // An explicitly clipped source span has a fixed upper bound even if the
+  // underlying media grows or the clip is the last segment of an airing.
+  if (item.sourceSpanDurationMs !== undefined) {
+    const remaining = Math.max(0, programDuration - (item.startOffsetMs ?? 0));
+    return Math.min(item.sourceSpanDurationMs, remaining);
+  }
+
   if (item.startOffsetMs === undefined) {
     return programDuration;
   }

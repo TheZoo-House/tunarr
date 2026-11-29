@@ -26,6 +26,7 @@ const ContentLineupItemSchema = z
     fillerListId: z.uuid().optional(),
     fillerType: FillerType.optional(),
     startOffsetMs: z.number().nonnegative().optional(),
+    sourceSpanDurationMs: z.number().positive().optional(),
     creditSkip: CreditSkipSchema.optional(),
   })
   .merge(BaseLineupItemSchema);
