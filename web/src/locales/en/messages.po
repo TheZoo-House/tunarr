@@ -4490,6 +4490,10 @@ msgid "Queued"
 msgstr "Queued"
 
 #: src/components/MediaSourceLibraryTable.tsx
+msgid "Quick Scan"
+msgstr "Quick Scan"
+
+#: src/components/MediaSourceLibraryTable.tsx
 msgid "Quick Scan: only items changed since the last scan"
 msgstr "Quick Scan: only items changed since the last scan"
 
