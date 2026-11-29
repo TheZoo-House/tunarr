@@ -1,6 +1,8 @@
+import type { CueSpan } from './HlsSubtitlePlaylist.ts';
 import {
   firstNeededCueFile,
   parseCues,
+  retainedCues,
   segmentWindows,
   subtitlePlaylistFromVideo,
   subtitleWindowVtt,
@@ -22,6 +24,12 @@ const video = [
   '#EXT-X-PROGRAM-DATE-TIME:2026-09-29T08:00:07.504-0400',
   '/stream/sessions/abc/hls/data000002.ts',
 ].join('\n');
+
+// Every cue served from cue files 0, 1, ... written by the given ffmpeg spans.
+function served(spans: CueSpan[], ...cueFiles: string[]) {
+  const files = new Map(cueFiles.map((vtt, n) => [n, parseCues(vtt)]));
+  return subtitleWindowVtt(retainedCues(files, spans), 0, Infinity);
+}
 
 describe('HlsSubtitlePlaylist', () => {
   test('mirrors every video segment so the subtitle timeline has no gaps', () => {
@@ -75,5 +83,68 @@ describe('HlsSubtitlePlaylist', () => {
     ]);
     expect(firstNeededCueFile(files, 8)).toBe(4);
     expect(firstNeededCueFile(files, 30)).toBeUndefined();
+  });
+
+  describe('cues across program spans', () => {
+    test('drops an outgoing cue that starts past its span cut', () => {
+      const vtt = served(
+        [
+          { firstCueFile: 0, start: 0, end: 4 },
+          { firstCueFile: 1, start: 4, end: 8 },
+        ],
+        'WEBVTT\n\n00:04.200 --> 00:05.000\nCredits\n',
+        'WEBVTT\n\n00:04.500 --> 00:05.000\nIncoming\n',
+      );
+      expect(vtt).not.toContain('Credits');
+      expect(vtt).toContain('00:04.500 --> 00:05.000\nIncoming');
+    });
+
+    test('keeps the full time of a cue crossing transport segments', () => {
+      const vtt = served(
+        [{ firstCueFile: 0, start: 0, end: 30 }],
+        'WEBVTT\n\n00:03.000 --> 00:09.000\nLong line\n',
+      );
+      expect(vtt).toContain('00:03.000 --> 00:09.000\nLong line');
+    });
+
+    test('ends a span where the next starts when ffmpeg stops early', () => {
+      const vtt = served(
+        [
+          { firstCueFile: 0, start: 0, end: 30 },
+          { firstCueFile: 1, start: 10, end: 40 },
+        ],
+        'WEBVTT\n\n00:09.000 --> 00:12.000\nCut short\n',
+      );
+      expect(vtt).toContain('00:09.000 --> 00:00:10.000\nCut short');
+    });
+
+    test('keeps each file on its own span after a cue-free span and another skip', () => {
+      const vtt = served(
+        [
+          { firstCueFile: 0, start: 0, end: 4 },
+          // Wrote no cue file, so the next span starts at the same number.
+          { firstCueFile: 1, start: 4, end: 8 },
+          { firstCueFile: 1, start: 8, end: 12 },
+          { firstCueFile: 2, start: 12, end: 20 },
+        ],
+        'WEBVTT\n\n00:03.000 --> 00:05.000\nFirst\n',
+        'WEBVTT\n\n00:09.000 --> 00:13.000\nThird\n',
+        'WEBVTT\n\n00:12.500 --> 00:14.000\nFourth\n',
+      );
+      expect(vtt).toContain('00:03.000 --> 00:00:04.000\nFirst');
+      expect(vtt).toContain('00:09.000 --> 00:00:12.000\nThird');
+      expect(vtt).toContain('00:12.500 --> 00:14.000\nFourth');
+    });
+
+    test('ignores a next span whose clock restarted at zero', () => {
+      const vtt = served(
+        [
+          { firstCueFile: 0, start: 4, end: 8 },
+          { firstCueFile: 1, start: 0, end: 4 },
+        ],
+        'WEBVTT\n\n00:05.000 --> 00:07.500\nKept\n',
+      );
+      expect(vtt).toContain('00:05.000 --> 00:07.500\nKept');
+    });
   });
 });

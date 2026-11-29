@@ -38,10 +38,11 @@ import type {
   HlsPlaylistFilterOptions,
 } from './HlsPlaylistMutator.js';
 import { HlsPlaylistMutator } from './HlsPlaylistMutator.js';
-import type { Cue } from './HlsSubtitlePlaylist.js';
+import type { Cue, CueSpan } from './HlsSubtitlePlaylist.js';
 import {
   firstNeededCueFile,
   parseCues,
+  retainedCues,
   segmentWindows,
   subtitlePlaylistFromVideo,
   subtitleWindowVtt,
@@ -80,6 +81,9 @@ export class HlsSession extends BaseHlsSession<HlsSessionOptions> {
   #playlistStartOffset = 0;
 
   #cueFiles = new Map<number, Cue[]>();
+  // ponytail: one entry per program, never pruned; trim with the cue files
+  // if sessions ever run long enough for this to matter.
+  #cueSpans: CueSpan[] = [];
   #isFirstTranscode = true;
   #runLoopRunning = false;
   #lastDiscontinuitySequence: number | undefined;
@@ -209,7 +213,7 @@ export class HlsSession extends BaseHlsSession<HlsSessionOptions> {
       return;
     }
     const cueFiles = await this.readCueFiles();
-    return subtitleWindowVtt([...cueFiles.values()].flat(), ...window);
+    return subtitleWindowVtt(retainedCues(cueFiles, this.#cueSpans), ...window);
   }
 
   private async segmentWindow(segmentNumber: number) {
@@ -474,6 +478,13 @@ export class HlsSession extends BaseHlsSession<HlsSessionOptions> {
         this.transcodedUntil = (this.transcodedUntil ?? dayjs()).add(
           transcodeSession.streamDuration,
         );
+        // Cues are on the 90 kHz output clock that ptsOffset starts.
+        const spanStart = (ptsOffset ?? 0) / 90_000;
+        this.#cueSpans.push({
+          firstCueFile: subtitleSegmentStartNumber,
+          start: spanStart,
+          end: spanStart + transcodeSession.streamDuration.asSeconds(),
+        });
         this.#currentSession = transcodeSession;
         this.#currentSubtitleRendition = programStream.renditions?.subtitle;
         this.#currentAudioRenditions = programStream.renditions?.audio ?? [];
