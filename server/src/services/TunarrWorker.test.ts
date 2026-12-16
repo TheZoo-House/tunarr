@@ -29,18 +29,30 @@ vi.mock('../util/logging/LoggerFactory.ts', () => ({
 import { extractRequestId, TunarrWorker } from './TunarrWorker.ts';
 import { MediaSourceProgressService } from './scanner/MediaSourceProgressService.ts';
 import type { MediaScanRunner } from './scanner/MediaScanRunner.ts';
+import type { MediaSourceApiFactory } from '../external/MediaSourceApiFactory.ts';
 import type { ISettingsDB } from '../db/interfaces/ISettingsDB.ts';
 
 function makeWorker({
   runner = {} as MediaScanRunner,
   progress = new MediaSourceProgressService(),
   settings = { reload: () => Promise.resolve() } as unknown as ISettingsDB,
+  apiFactory = {
+    clearCachedClients: () => {},
+  } as unknown as MediaSourceApiFactory,
 }: {
   runner?: MediaScanRunner;
   progress?: MediaSourceProgressService;
   settings?: ISettingsDB;
+  apiFactory?: MediaSourceApiFactory;
 } = {}) {
-  return new TunarrWorker({} as never, {} as never, runner, progress, settings);
+  return new TunarrWorker(
+    {} as never,
+    {} as never,
+    runner,
+    progress,
+    settings,
+    () => apiFactory,
+  );
 }
 
 describe('TunarrWorker request parse error handling', () => {
@@ -144,7 +156,9 @@ describe('TunarrWorker library scans', () => {
     );
   });
 
-  it('rereads the settings file before it runs a scan', async () => {
+  // The main thread saves settings and media source credentials. A worker
+  // only sees the change if it rereads them.
+  it('rereads settings and drops cached API clients before it runs a scan', async () => {
     const calls: string[] = [];
     const settings = {
       reload: vi.fn(() => {
@@ -152,6 +166,9 @@ describe('TunarrWorker library scans', () => {
         return Promise.resolve();
       }),
     } as unknown as ISettingsDB;
+    const apiFactory = {
+      clearCachedClients: () => calls.push('clear clients'),
+    } as unknown as MediaSourceApiFactory;
     const runner = {
       run: vi.fn(() => {
         calls.push('scan');
@@ -159,9 +176,11 @@ describe('TunarrWorker library scans', () => {
       }),
     } as unknown as MediaScanRunner;
 
-    makeWorker({ runner, settings }).handleMessage(scanRequest);
+    makeWorker({ runner, settings, apiFactory }).handleMessage(scanRequest);
 
-    await vi.waitFor(() => expect(calls).toEqual(['reload', 'scan']));
+    await vi.waitFor(() =>
+      expect(calls).toEqual(['reload', 'clear clients', 'scan']),
+    );
   });
 
   it("sends the scan's progress to the parent, tagged with its request", async () => {

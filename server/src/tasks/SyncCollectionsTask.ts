@@ -1,10 +1,8 @@
 import type { Tag } from '@tunarr/types';
 import { inject, injectable } from 'inversify';
 import { MediaSourceDB } from '../db/mediaSourceDB.ts';
-import type { MediaSourceType } from '../db/schema/base.ts';
-import type { GenericExternalCollectionScanner } from '../services/scanner/ExternalCollectionScanner.ts';
+import type { IWorkerPool } from '../interfaces/IWorkerPool.ts';
 import { KEYS } from '../types/inject.ts';
-import type { Maybe } from '../types/util.ts';
 import { InjectLogger } from '../util/inject.ts';
 import type { Logger } from '../util/logging/LoggerFactory.ts';
 import type { TaskMetadata } from './Task.ts';
@@ -28,10 +26,8 @@ export class SyncCollectionsTask extends SimpleTask {
 
   constructor(
     @inject(MediaSourceDB) private mediaSourceDB: MediaSourceDB,
-    @inject(KEYS.ExternalCollectionScannerFactory)
-    private collectionScannerFactory: (
-      sourceType: MediaSourceType,
-    ) => Maybe<GenericExternalCollectionScanner>,
+    @inject(KEYS.WorkerPoolFactory)
+    private workerPoolProvider: () => IWorkerPool,
   ) {
     super();
   }
@@ -44,15 +40,6 @@ export class SyncCollectionsTask extends SimpleTask {
         continue;
       }
 
-      const scanner = this.collectionScannerFactory(source.type);
-      if (!scanner) {
-        this.logger.warn(
-          'No collection scanner available for media source type %s',
-          source.type,
-        );
-        continue;
-      }
-
       this.logger.info(
         'Scanning collections for %s media source %s (ID = %s)',
         source.type,
@@ -61,9 +48,14 @@ export class SyncCollectionsTask extends SimpleTask {
       );
 
       try {
-        await scanner.scan({
-          mediaSourceId: source.uuid,
-        });
+        // A worker runs the sync so its database work never blocks streams.
+        await this.workerPoolProvider().queueTask(
+          {
+            type: 'scan',
+            target: { kind: 'collections', mediaSourceId: source.uuid },
+          },
+          null,
+        );
       } catch (e) {
         this.logger.error(
           e,

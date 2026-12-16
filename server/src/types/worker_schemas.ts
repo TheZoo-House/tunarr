@@ -63,6 +63,17 @@ export const ScanTargetSchema = z.discriminatedUnion('kind', [
     force: z.boolean(),
     pathFilter: z.string().optional(),
   }),
+  // The other long database jobs that used to stall streams.
+  z.object({ kind: z.literal('collections'), mediaSourceId: z.string() }),
+  z.object({ kind: z.literal('custom-show'), customShowId: z.string() }),
+  // The guide lives on the main thread, so it picks the programs.
+  z.object({
+    kind: z.literal('subtitles'),
+    programs: z.array(
+      z.object({ programId: z.string(), mediaSourceId: z.string() }),
+    ),
+    channelIds: z.array(z.string()),
+  }),
 ]);
 
 export type ScanTarget = z.infer<typeof ScanTargetSchema>;

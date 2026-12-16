@@ -1,6 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { MediaSourceDB } from '../../db/mediaSourceDB.ts';
-import type { MediaSourceApiFactory } from '../../external/MediaSourceApiFactory.ts';
 import type { GenericExternalCollectionScanner } from './ExternalCollectionScanner.ts';
 import type { GenericLocalMediaSourceScannerFactory } from './FileSystemScanner.ts';
 import { MediaScanRunner } from './MediaScanRunner.ts';
@@ -16,7 +15,6 @@ const target = {
 function makeRunner(scan: () => Promise<void>) {
   const scanner = { scan: vi.fn(scan), cancel: vi.fn() };
   const collectionScanner = { scanLibrary: vi.fn(() => Promise.resolve()) };
-  const apiFactory = { deleteCachedClient: vi.fn() };
   const runner = new MediaScanRunner(
     {
       getLibrary: vi.fn().mockResolvedValue({
@@ -28,9 +26,10 @@ function makeRunner(scan: () => Promise<void>) {
     (() => scanner) as unknown as GenericMediaSourceScannerFactory,
     (() => scanner) as unknown as GenericLocalMediaSourceScannerFactory,
     () => collectionScanner as unknown as GenericExternalCollectionScanner,
-    () => apiFactory as unknown as MediaSourceApiFactory,
+    {} as never,
+    () => ({}) as never,
   );
-  return { runner, scanner, collectionScanner, apiFactory };
+  return { runner, scanner, collectionScanner };
 }
 
 describe('MediaScanRunner', () => {
@@ -55,18 +54,5 @@ describe('MediaScanRunner', () => {
     await runner.run(target, controller.signal);
 
     expect(scanner.scan).not.toHaveBeenCalled();
-  });
-
-  // A worker keeps its own API clients, and a changed media source URL or
-  // token only clears the main thread's copy.
-  test("clears the media source's cached API client before scanning", async () => {
-    const { runner, scanner, apiFactory } = makeRunner(() => Promise.resolve());
-
-    await runner.run(target, new AbortController().signal);
-
-    expect(apiFactory.deleteCachedClient).toHaveBeenCalledWith(mediaSource);
-    const [cleared] = apiFactory.deleteCachedClient.mock.invocationCallOrder;
-    const [scanned] = scanner.scan.mock.invocationCallOrder;
-    expect(cleared).toBeLessThan(scanned ?? 0);
   });
 });

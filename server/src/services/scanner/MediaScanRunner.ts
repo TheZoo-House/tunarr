@@ -3,18 +3,20 @@ import { tag } from '@tunarr/types';
 import { inject, injectable } from 'inversify';
 import { MediaSourceDB } from '../../db/mediaSourceDB.ts';
 import type { MediaSourceType } from '../../db/schema/base.ts';
-import type { MediaSourceApiFactory } from '../../external/MediaSourceApiFactory.ts';
-import { KEYS } from '../../types/inject.ts';
+import type { SubtitleExtractorTask } from '../../tasks/SubtitleExtractorTask.ts';
+import { autoFactoryKey, KEYS } from '../../types/inject.ts';
 import type { Maybe } from '../../types/util.ts';
 import type { ScanTarget } from '../../types/worker_schemas.ts';
+import { CustomShowSyncService } from '../CustomShowSyncService.ts';
 import type { GenericExternalCollectionScanner } from './ExternalCollectionScanner.ts';
 import type { GenericLocalMediaSourceScannerFactory } from './FileSystemScanner.ts';
 import type { GenericMediaSourceScannerFactory } from './MediaSourceScanner.ts';
 
 /**
- * Runs one library or local media source scan to completion. The scan
- * coordinator queues it through the worker pool, so with the pool on it runs
- * on a worker thread and its database work never blocks the HTTP thread that
+ * Runs one long database job to completion: a library or local media source
+ * scan, a collection sync, a custom show sync or a subtitle extraction run.
+ * Callers queue it through the worker pool, so with the pool on it runs on a
+ * worker thread and its database work never blocks the HTTP thread that
  * serves streams.
  */
 @injectable()
@@ -29,8 +31,12 @@ export class MediaScanRunner {
     private collectionScannerFactory: (
       sourceType: MediaSourceType,
     ) => Maybe<GenericExternalCollectionScanner>,
-    @inject(KEYS.MediaSourceApiFactory)
-    private mediaSourceApiFactory: () => MediaSourceApiFactory,
+    @inject(CustomShowSyncService)
+    private customShowSyncService: CustomShowSyncService,
+    // A string key: importing the task class pulls in the guide service,
+    // whose module graph reaches the DI container mid-import.
+    @inject(autoFactoryKey('SubtitleExtractorTask'))
+    private subtitleExtractorFactory: () => SubtitleExtractorTask,
   ) {}
 
   async run(target: ScanTarget, signal: AbortSignal): Promise<void> {
@@ -43,6 +49,15 @@ export class MediaScanRunner {
         return this.scanLibrary(target, signal);
       case 'media-source':
         return this.scanMediaSource(target, signal);
+      case 'collections':
+        return this.syncCollections(target.mediaSourceId);
+      case 'custom-show':
+        return this.customShowSyncService.runSync(target.customShowId);
+      case 'subtitles':
+        return this.subtitleExtractorFactory().extractPrograms(
+          target.programs,
+          target.channelIds,
+        );
     }
   }
 
@@ -58,10 +73,6 @@ export class MediaScanRunner {
     if (sourceType === 'local') {
       throw new Error(`Library ${library.uuid} belongs to a local source`);
     }
-
-    // A worker keeps its own API client cache, which the main thread does not
-    // clear when a media source's URL or token changes.
-    this.mediaSourceApiFactory().deleteCachedClient(library.mediaSource);
 
     const scanner = this.scannerFactory(sourceType, library.mediaType);
     signal.addEventListener('abort', () => scanner.cancel(library.uuid));
@@ -102,5 +113,21 @@ export class MediaScanRunner {
       force: target.force,
       pathFilter: target.pathFilter,
     });
+  }
+
+  private async syncCollections(mediaSourceId: string) {
+    const mediaSource = await this.mediaSourceDB.getById(
+      tag<MediaSourceId>(mediaSourceId),
+    );
+    if (!mediaSource) {
+      throw new Error(`No media source found with ID ${mediaSourceId}`);
+    }
+    const scanner = this.collectionScannerFactory(mediaSource.type);
+    if (!scanner) {
+      throw new Error(
+        `No collection scanner for media source type ${mediaSource.type}`,
+      );
+    }
+    await scanner.scan({ mediaSourceId: mediaSource.uuid });
   }
 }

@@ -3,6 +3,7 @@ import type { IProgramDB } from '@/db/interfaces/IProgramDB.js';
 import type { MediaSourceDB } from '@/db/mediaSourceDB.js';
 import type { MediaSourceId, MediaSourceName } from '@/db/schema/base.js';
 import type { MediaSourceApiFactory } from '@/external/MediaSourceApiFactory.js';
+import type { IWorkerPool } from '@/interfaces/IWorkerPool.js';
 import { Result } from '@/types/result.js';
 import type { MutexMap } from '@/util/mutexMap.js';
 import { faker } from '@faker-js/faker';
@@ -142,6 +143,12 @@ function makeMocks() {
     }),
   } as unknown as MediaSourceDB;
 
+  // Runs each sync in-process, as the worker would.
+  const workerPool = {
+    queueTask: vi.fn(({ target }: { target: { customShowId: string } }) =>
+      service.runSync(target.customShowId),
+    ),
+  };
   const service = new CustomShowSyncService(
     customShowDB,
     mediaSourceApiFactory,
@@ -149,6 +156,7 @@ function makeMocks() {
     scannerFactory as unknown as GenericMediaSourceScannerFactory,
     programDB,
     mediaSourceDB,
+    () => workerPool as unknown as IWorkerPool,
   );
   // Inject fake logger
   Object.defineProperty(service, 'logger', { value: fakeLogger });
@@ -164,11 +172,29 @@ function makeMocks() {
     mediaSourceDB,
     mediaSourceId,
     libraryId,
+    workerPool,
   };
 }
 
 describe('CustomShowSyncService', () => {
   describe('syncShow', () => {
+    // A sync scans and writes programs, which would stall every stream if it
+    // ran on the HTTP thread.
+    it('queues the sync on a worker with no deadline', async () => {
+      const { service, workerPool } = makeMocks();
+      workerPool.queueTask.mockResolvedValueOnce(undefined);
+
+      await service.syncShow('show-1');
+
+      expect(workerPool.queueTask).toHaveBeenCalledWith(
+        {
+          type: 'scan',
+          target: { kind: 'custom-show', customShowId: 'show-1' },
+        },
+        null,
+      );
+    });
+
     it('scans missing programs via the scanner and persists them to the DB and search index', async () => {
       const {
         service,

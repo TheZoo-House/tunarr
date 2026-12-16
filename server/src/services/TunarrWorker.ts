@@ -17,6 +17,7 @@ import type {
 } from '../types/worker_schemas.ts';
 import { WorkerRequest, type WorkerEvent } from '../types/worker_schemas.ts';
 import type { ISettingsDB } from '../db/interfaces/ISettingsDB.ts';
+import type { MediaSourceApiFactory } from '../external/MediaSourceApiFactory.ts';
 import { KEYS } from '../types/inject.ts';
 import { InjectLogger } from '../util/inject.ts';
 import type { Logger } from '../util/logging/LoggerFactory.ts';
@@ -55,6 +56,8 @@ export class TunarrWorker {
     @inject(MediaSourceProgressService)
     private progressService: MediaSourceProgressService,
     @inject(KEYS.SettingsDB) private settingsDB: ISettingsDB,
+    @inject(KEYS.MediaSourceApiFactory)
+    private mediaSourceApiFactory: () => MediaSourceApiFactory,
   ) {
     // How many tasks the worker pool can handle simultaneously
     // TODO: Make this configurable
@@ -97,8 +100,7 @@ export class TunarrWorker {
         this.#scans.get(request.targetRequestId)?.abort();
         return;
       // A scan can run for hours. It stays out of the task queue so it never
-      // holds a slot that schedule requests need. The coordinator already runs
-      // one scan at a time.
+      // holds a slot that schedule requests need.
       case 'scan':
         this.handleScan(request).catch(console.error);
         return;
@@ -151,10 +153,11 @@ export class TunarrWorker {
     this.progressService.on('scanProgress', onProgress);
     this.progressService.on('scanEnd', onEnd);
 
-    // Settings such as the ffprobe path may have changed since this worker
-    // started.
+    // The main thread may have changed settings such as the ffprobe path, or
+    // a media source's URL or token, since this worker last read them.
     const result = await Result.attemptAsync(async () => {
       await this.settingsDB.reload();
+      this.mediaSourceApiFactory().clearCachedClients();
       await this.scanRunner.run(req.target, controller.signal);
     }).finally(() => {
       this.#scans.delete(req.requestId);

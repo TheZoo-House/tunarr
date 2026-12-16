@@ -1,6 +1,6 @@
 # Stream freezes during scheduled library scans
 
-> **Status (12/16/2026):** Step 1 done on Mnemosyne: the database mount now bypasses `/mnt/user` (backup at `updater/remount.20261216091316`). Step 2 built on `fix/scan-worker-thread`: library and local media source scans run on the worker pool. Next step: release it, then compare a week of stall logs with the table below.
+> **Status (12/16/2026):** Step 1 done on Mnemosyne: the database mount now bypasses `/mnt/user` (backup at `updater/remount.20261216091316`). Steps 2 and 3 built on `fix/scan-worker-thread`: library scans, local media source scans, collection syncs, custom show syncs and subtitle extraction run on the worker pool. Next step: release it, then compare a week of stall logs with the table below.
 
 ## What production shows
 
@@ -56,13 +56,21 @@ This removes scan stalls from the HTTP thread on any disk. Chunking does not: si
 - Keep `ReconcileProgramDurationsTask` on the main thread. `LineupRepository` caches each lineup file in `fileDbCache`, so a worker writing lineups would leave the parent's copy stale and let it overwrite the worker's write. Its stalls are 2 % of the total.
 - Keep write transactions short in the scanners. The main thread waits on SQLite's lock synchronously, for up to the 5 s `busy_timeout`, so a long worker transaction would move the freeze, not remove it. The scanners' write transactions are synchronous better-sqlite3 calls of at most 100 rows (`ProgramUpsertRepository`), so the main thread waits for one batch at most.
 - Reread `settings.json` in the worker before each scan. A worker reads settings once at startup, and the main thread's changes reach it only through the file. A local scan after changing the ffprobe path found 0 of 300 files until the worker reloaded.
-- Clear the worker's cached API client for the library's media source before each scan, so a changed URL or token applies at once.
+- Clear the worker's cached API clients before each job, so a changed URL or token applies at once.
 
 Built as `MediaScanRunner`, which `TunarrWorker` and `NoopWorkerPool` both call, so the in-process path stays the same code. Checked on a dev server with one worker thread and 300 local clips: all 300 found, progress visible through the status API, scanner logs tagged `worker: true`. The same run with the pool off also found 300. On this SSD neither run stalled, so the speedup rests on the production measurements above.
 
 Difficulty: high. It touches the scanner, the worker protocol, the pool and the progress service, and the cross-connection locking needs a real check. The tests are the worker pool suite, the scan coordinator tests, and a lock-contention test with two connections.
 
-`SyncCollectionsTask` and `SubtitleExtractorTask` stall too (about 1 h, partly while a movie scan also ran). They can move to the worker the same way once the scan path is proven.
+### 3. Run the other long jobs on the worker (built)
+
+`SyncCollectionsTask` and `SubtitleExtractorTask` stall too (about 1 h, partly while a movie scan also ran). Custom show sync runs the same scanners. All three now go through the same `scan` worker request, with new target kinds:
+
+- `collections`: `SyncCollectionsTask` queues one job per remote media source.
+- `custom-show`: `CustomShowSyncService.syncShow` queues the job, so the scheduled sync and the API's sync both leave the HTTP thread. The per-show lock stays on the main thread, where the API reads it.
+- `subtitles`: the guide and lineup caches live on the main thread, so `SubtitleExtractorTask` still picks the programs there. It sends the program list to a worker, which does the program reads, subtitle downloads, extraction and filler list work.
+
+The debug scan route (`api/debugApi.ts`) stays in-process. It is a manual tool.
 
 ## Rejected
 

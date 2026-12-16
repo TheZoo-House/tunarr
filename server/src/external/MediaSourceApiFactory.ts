@@ -151,6 +151,10 @@ export class MediaSourceApiFactory {
     );
   }
 
+  clearCachedClients() {
+    MediaSourceApiFactory.cache.flushAll();
+  }
+
   deleteCachedClient(mediaSource: MediaSourceOrm) {
     const key = this.getCacheKeyForMediaSource(mediaSource);
     return MediaSourceApiFactory.cache.del(key) === 1;

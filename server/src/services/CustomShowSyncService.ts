@@ -7,6 +7,7 @@ import type {
   RemoteMediaSourceType,
 } from '@/db/schema/MediaSource.js';
 import { MediaSourceApiFactory } from '@/external/MediaSourceApiFactory.js';
+import type { IWorkerPool } from '@/interfaces/IWorkerPool.js';
 import { KEYS } from '@/types/inject.js';
 import { InjectLogger } from '@/util/inject.js';
 import type { Logger } from '@/util/logging/LoggerFactory.js';
@@ -39,6 +40,8 @@ export class CustomShowSyncService {
     private scannerFactory: GenericMediaSourceScannerFactory,
     @inject(KEYS.ProgramDB) private programDB: IProgramDB,
     @inject(MediaSourceDB) private mediaSourceDB: MediaSourceDB,
+    @inject(KEYS.WorkerPoolFactory)
+    private workerPoolProvider: () => IWorkerPool,
   ) {}
 
   async syncAll(): Promise<void> {
@@ -67,7 +70,20 @@ export class CustomShowSyncService {
     }
   }
 
+  /**
+   * Syncs on a worker, so the scans and writes never block streams.
+   */
   async syncShow(customShowId: string): Promise<void> {
+    await this.workerPoolProvider().queueTask(
+      { type: 'scan', target: { kind: 'custom-show', customShowId } },
+      null,
+    );
+  }
+
+  /**
+   * The sync itself. The worker runs it; call syncShow instead.
+   */
+  async runSync(customShowId: string): Promise<void> {
     const show = await this.customShowDB.getShow(customShowId);
     if (!show) {
       throw new Error(`Playlist ${customShowId} not found`);

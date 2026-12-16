@@ -25,6 +25,7 @@ import { QueryError, type QueryResult } from '../external/BaseApiClient.ts';
 import { MediaSourceApiFactory } from '../external/MediaSourceApiFactory.ts';
 import { HttpReconnectOptions } from '../ffmpeg/builder/options/input/HttpReconnectOptions.ts';
 import type { GlobalOptions } from '../globals.ts';
+import type { IWorkerPool } from '../interfaces/IWorkerPool.ts';
 import { TVGuideService } from '../services/TvGuideService.ts';
 import { ExternalSubtitleDownloader } from '../stream/ExternalSubtitleDownloader.ts';
 import { PathCalculator } from '../stream/PathCalculator.ts';
@@ -74,6 +75,8 @@ const SubtitleExtractorTaskRequest = z.object({
   filter: ExtractionFilter.optional(),
 });
 
+type SubtitleProgram = { programId: string; mediaSourceId: string };
+
 type SubtitleExtractorTaskRequest = z.infer<
   typeof SubtitleExtractorTaskRequest
 >;
@@ -117,6 +120,8 @@ export class SubtitleExtractorTask extends Task2<
     @inject(StreamSelectionProfileResolver)
     private profileResolver: StreamSelectionProfileResolver,
     @inject(KEYS.FillerListDB) private fillerListDB: IFillerListDB,
+    @inject(KEYS.WorkerPoolFactory)
+    private workerPoolProvider: () => IWorkerPool,
   ) {
     super();
   }
@@ -155,7 +160,7 @@ export class SubtitleExtractorTask extends Task2<
     const nextHourGuide = await this.guideService.getChannelGuides(
       OpenDateTimeRange.create(now, now.add(filter.durationMs))!,
     );
-    const mediaSources = await this.mediaSourceDB.getAll();
+    const toExtract: SubtitleProgram[] = [];
 
     for (const { id: channelId, programs } of nextHourGuide) {
       // Program and custom show profiles can select subtitles on a channel
@@ -198,22 +203,47 @@ export class SubtitleExtractorTask extends Task2<
           continue;
         }
 
-        const mediaSource = mediaSources.find(
-          (ms) => ms.uuid === program.program.mediaSourceId,
-        );
-        if (!mediaSource) {
-          // log
-          continue;
-        }
-
-        await this.tryHandleProgram(program.id, mediaSource);
+        toExtract.push({
+          programId: program.id,
+          mediaSourceId: program.program.mediaSourceId,
+        });
       }
     }
 
-    await this.handleFillerLists(
-      mediaSources,
-      nextHourGuide.map(({ id }) => id),
+    // The guide and lineups live on this thread, so the programs are picked
+    // here. A worker does the reads, downloads and extraction, which would
+    // otherwise block streams.
+    await this.workerPoolProvider().queueTask(
+      {
+        type: 'scan',
+        target: {
+          kind: 'subtitles',
+          programs: toExtract,
+          channelIds: nextHourGuide.map(({ id }) => id),
+        },
+      },
+      null,
     );
+  }
+
+  /**
+   * Prepares subtitles for the given programs and for the filler lists those
+   * channels may play. The worker runs it; run the task instead.
+   */
+  async extractPrograms(
+    programs: ReadonlyArray<SubtitleProgram>,
+    channelIds: string[],
+  ) {
+    const mediaSources = await this.mediaSourceDB.getAll();
+    for (const { programId, mediaSourceId } of programs) {
+      const mediaSource = mediaSources.find((ms) => ms.uuid === mediaSourceId);
+      if (!mediaSource) {
+        continue;
+      }
+      await this.tryHandleProgram(programId, mediaSource);
+    }
+
+    await this.handleFillerLists(mediaSources, channelIds);
   }
 
   /**
