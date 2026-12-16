@@ -1,4 +1,6 @@
 # This file defines code ownership for the repository
 # @chrisbenincasa will be automatically requested for review when someone opens a pull request
+# @kiliantyler maintains the Zoo fork. The PR Policy workflow treats CODEOWNERS
+# as the maintainer list, so Zoo maintainer PRs skip upstream's design check.
 
-* @chrisbenincasa
+* @chrisbenincasa @kiliantyler
