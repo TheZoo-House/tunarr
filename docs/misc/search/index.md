@@ -7,6 +7,9 @@
 
 Tunarr features a built-in search index powered by [Meilisearch](https://www.meilisearch.com/). When scanning libraries from your media sources, Tunarr will add information to the search index, which can then be queried to filter content.
 
+!!! note
+    Earlier releases left items with an emoji in their title out of the search index. Use Force Scan on the library to add them.
+
 Tunarr's search supports a basic query language to create structured searches, as well as a "free text" search which looks within all fields. A syntax diagram of the Tunarr query language can be viewed [here](/search_syntax.html).
 
 ## Syntax
@@ -86,6 +89,25 @@ Query clauses can be combined using the standard boolean operators `AND` and `OR
 genre IN [Horror, Comedy] AND title <= A
 ```
 
+### Long Queries
+
+Line breaks, spaces, and tabs between clauses don't change a query, so long queries can span several lines. In the Filter box, press **Shift+Enter** to start a new line. **Enter** still runs the search.
+
+Once a query is longer than about 80 characters, a **format** button appears in the Filter box. It lays the query out with one clause per line and indents each group:
+
+```
+(
+  type = "movie"
+  AND genre in ["Sci-Fi", "Space"]
+)
+AND (
+  studio !~ "Marvel Studios"
+  AND title != "Promare"
+)
+```
+
+Press it again to put the query back on one line. Saved smart collections store the one-line form, so they reopen on one line.
+
 ## Fields
 
 Fields available for search:
@@ -102,7 +124,7 @@ Fields available for search:
 | `writer` | `string` | Writer name | - |
 | `director` | `string` | Director name | - |
 | `genre` | `string` | Program genre | `Comedy` |
-| `tags` | `string` | Program tags | - |
+| `tags` | `string` | Program tags, including the names of [media server collections](../../configure/library/smart-collections.md#media-server-collections) the program belongs to | `"Christmas Movies"` |
 | `video_codec` | `string` | Video codec of the program | `hevc` |
 | `audio_codec` | `string` | Audio codec of the program | `ac3` |
 | `video_height` | `number` | Video height dimension in pixels | `1080` |
@@ -115,8 +137,9 @@ Fields available for search:
 | `release_date` | `date` | Program's original release date | `1990-12-05` (`YYYY-MM-DD` or `YYYYMMDD`) |
 | `added_date` | `date` | When the program was added to Tunarr | `2024-06-01` |
 | `show_title` | `string` | Title of the show a program belongs to (only applicable to episodes) | 30 Rock |
+| `season_title` | `string` | Title of the season (or album) a program belongs to (applicable to episodes and tracks) | `"Season 1"` |
 | `show_genre` | `string` | Genre of the show a program belongs to (only applicable to episodes) | comedy |
-| `show_tags` | `string` | Tag on the show the program belongs to (only applicable to episodes) | - |
+| `show_tags` | `string` | Tag on the show the program belongs to, including the names of media server collections that hold the show (only applicable to episodes) | `"Christmas Shows"` |
 | `show_studio` | `string` | Studio on the show the program belongs to | - |
 | `season` | `number` | Season number. For episodes: their season's number; for season groupings: their own number. `0` for Specials. | `1` |
 | `media_source_name` | `string` | Name of the media source (Plex server, Jellyfin server, etc.) the program was imported from | `My Plex` |

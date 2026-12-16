@@ -54,6 +54,28 @@ describe('pendingOperations', () => {
   });
 });
 
+describe('removed plexStream settings', () => {
+  test('a settings file that still has plexStream loads and drops it', () => {
+    const defaults = defaultSettings('/tmp/tunarr-test');
+
+    const parsed = SettingsFileSchema.parse({
+      ...defaults,
+      settings: {
+        ...defaults.settings,
+        plexStream: {
+          streamPath: 'direct',
+          updatePlayStatus: true,
+          pathReplace: 'C:\\media',
+          pathReplaceWith: '/media',
+        },
+      },
+    });
+
+    expect(parsed.settings).not.toHaveProperty('plexStream');
+    expect(parsed.settings).toEqual(defaults.settings);
+  });
+});
+
 describe('legacy media source settings', () => {
   const parseWithMediaSource = (mediaSource: Record<string, unknown>) =>
     SettingsFileSchema.parse({
@@ -82,5 +104,36 @@ describe('legacy media source settings', () => {
         scanSchedule: { type: 'off' },
       }),
     ).toEqual({ scanSchedule: { type: 'off' } });
+  });
+});
+
+describe('ffmpeg fileLogRetentionCount', () => {
+  const settingsWithFfmpeg = (ffmpeg: Record<string, unknown>) => {
+    const defaults = defaultSettings('/tmp/tunarr-test');
+    return {
+      ...defaults,
+      settings: { ...defaults.settings, ffmpeg },
+    };
+  };
+
+  test('a settings file predating the field parses with 50', () => {
+    const ffmpeg: Record<string, unknown> = {
+      ...defaultSettings('/tmp/tunarr-test').settings.ffmpeg,
+    };
+    delete ffmpeg.fileLogRetentionCount;
+
+    const parsed = SettingsFileSchema.parse(settingsWithFfmpeg(ffmpeg));
+    expect(parsed.settings.ffmpeg.fileLogRetentionCount).toBe(50);
+  });
+
+  test('rejects a value below 1', () => {
+    const ffmpeg = {
+      ...defaultSettings('/tmp/tunarr-test').settings.ffmpeg,
+      fileLogRetentionCount: 0,
+    };
+
+    expect(
+      SettingsFileSchema.safeParse(settingsWithFfmpeg(ffmpeg)).success,
+    ).toBe(false);
   });
 });

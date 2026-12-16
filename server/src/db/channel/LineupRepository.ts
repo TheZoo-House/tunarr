@@ -79,6 +79,7 @@ import {
   isOfflineItem,
   isRedirectItem,
   LineupSchema,
+  sanitizeLineup,
 } from '../derived_types/Lineup.ts';
 import type {
   ChannelAndLineup,
@@ -325,7 +326,7 @@ export class LineupRepository {
     });
 
     if (isDefined(newLineup.items)) {
-      const newDur = sum(newLineup.items.map((item) => item.durationMs));
+      const newDur = sum(db.data.items.map((item) => item.durationMs));
       await this.updateChannelDuration(channelId, newDur);
     }
     return LineupRepository.snapshotLineup(db.data);
@@ -390,6 +391,11 @@ export class LineupRepository {
     data.version = newLineup?.version ?? data.version;
 
     data.lastUpdated = dayjs().valueOf();
+
+    const sanitized = sanitizeLineup(data);
+    if (sanitized !== data) {
+      Object.assign(data, sanitized);
+    }
   }
 
   // A save of unrelated settings must not restart an on-demand channel, so an

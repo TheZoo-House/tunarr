@@ -44,9 +44,9 @@ import { jellyfinApiRouter } from './jellyfinApi.js';
 import { mediaSourceRouter } from './mediaSourceApi.js';
 import { nativePlaybackApi } from './nativePlaybackApi.js';
 import { plexApiRouter } from './plexApi.ts';
-import { plexSettingsRouter } from './plexSettingsApi.js';
 import { ProgramGroupingApiController } from './programGroupingApi.ts';
 import { programmingApi } from './programmingApi.js';
+import { remoteSourcesApi } from './remoteSourcesApi.ts';
 import { sessionApiRouter } from './sessionApi.js';
 import { settingsApi } from './settingsApi.ts';
 import { SmartCollectionsApiController } from './smartCollectionsApi.ts';
@@ -81,9 +81,9 @@ export const apiRouter: RouterPluginAsyncCallback = async (fastify) => {
     .register(customShowsApiV2)
     .register(fillerListsApi)
     .register(programmingApi)
+    .register(remoteSourcesApi)
     .register(mediaSourceRouter)
     .register(ffmpegSettingsRouter)
-    .register(plexSettingsRouter)
     .register(xmlTvSettingsRouter)
     .register(hdhrSettingsRouter)
     .register(systemApiRouter)
