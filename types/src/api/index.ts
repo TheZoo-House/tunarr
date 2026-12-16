@@ -461,7 +461,6 @@ export const UpdateMediaSourceLibraryRequest = z.object({
 
 export const ProgramSearchRequest = z.object({
   query: SearchRequestSchema,
-  restrictSeachTo: z.array(z.string()).optional(),
   mediaSourceId: z.string().optional(),
   libraryId: z.string().optional(), // Limit search to a specific library
   page: z.number().optional(),
@@ -602,9 +601,14 @@ export type UpdateFeatureFlagsRequest = z.infer<
   typeof UpdateFeatureFlagsRequestSchema
 >;
 
+export const BulkAssignFillersMaxChannels = 1_000;
+
 export const BulkAssignFillersRequestSchema = z
   .object({
-    channelIds: z.array(z.string().uuid()).min(1).max(1_000),
+    channelIds: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(BulkAssignFillersMaxChannels),
     fillers: z
       .array(
         z.object({
@@ -648,4 +652,34 @@ export const BulkAssignFillersResponseSchema = z.object({
 
 export type BulkAssignFillersResponse = z.infer<
   typeof BulkAssignFillersResponseSchema
+>;
+
+export const RemoteStreamToolStatusSchema = z.object({
+  available: z.boolean(),
+  version: z.string().optional(),
+  executablePath: z.string().optional(),
+  configuredPath: z.string().optional(),
+  envOverride: z.boolean().optional(),
+});
+
+export type RemoteStreamToolStatus = z.infer<
+  typeof RemoteStreamToolStatusSchema
+>;
+
+export const RemoteStreamToolsStatusResponseSchema = z.object({
+  streamlink: RemoteStreamToolStatusSchema,
+  ytDlp: RemoteStreamToolStatusSchema,
+});
+
+export type RemoteStreamToolsStatusResponse = z.infer<
+  typeof RemoteStreamToolsStatusResponseSchema
+>;
+
+export const UpdateRemoteStreamToolsRequestSchema = z.object({
+  streamlinkExecutablePath: z.string().nullish(),
+  ytDlpExecutablePath: z.string().nullish(),
+});
+
+export type UpdateRemoteStreamToolsRequest = z.infer<
+  typeof UpdateRemoteStreamToolsRequestSchema
 >;

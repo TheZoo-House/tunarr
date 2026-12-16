@@ -6,10 +6,15 @@ import { findBadRequestError, GenericBadRequestError } from '@/types/errors.js';
 import { Result } from '@/types/result.js';
 import type { AutoChannelCreateRequest } from '@tunarr/types/api';
 import { BuiltInPresets } from '@tunarr/shared/channel-templates';
-import { AutoChannelCreateRequestSchema } from '@tunarr/types/api';
+import {
+  AutoChannelCreateRequestSchema,
+  ContentPreviewResponseSchema,
+} from '@tunarr/types/api';
 import { describe, expect, test, vi } from 'vitest';
 import { AutoChannelService } from './AutoChannelService.ts';
+import type { ChannelLineupLock } from './ChannelLineupLock.ts';
 import type { MeilisearchService } from './MeilisearchService.ts';
+import type { SlotCycleBoundaryService } from './scheduling/SlotCycleBoundaryService.ts';
 
 vi.mock('@/services/Scheduler.js', () => ({
   GlobalScheduler: {
@@ -74,14 +79,30 @@ function makeService(opts: ServiceOptions = {}) {
     ),
   };
 
+  const lineupLock = {
+    run: vi.fn((_channelId: string, cb: () => Promise<unknown>) => cb()),
+  };
+  const slotCycleBoundaryService = {
+    initializeChannel: vi.fn(() => Promise.resolve()),
+  };
+
   const service = new AutoChannelService(
     searchService as unknown as MeilisearchService,
     smartCollectionsDB as unknown as SmartCollectionsDB,
     channelDB as unknown as ChannelDB,
     transcodeConfigDB as unknown as TranscodeConfigDB,
+    lineupLock as unknown as ChannelLineupLock,
+    slotCycleBoundaryService as unknown as SlotCycleBoundaryService,
   );
 
-  return { service, smartCollectionsDB, channelDB, searchService };
+  return {
+    service,
+    smartCollectionsDB,
+    channelDB,
+    searchService,
+    lineupLock,
+    slotCycleBoundaryService,
+  };
 }
 
 const shuffleRequest: AutoChannelCreateRequest = {
@@ -522,6 +543,61 @@ describe('AutoChannelService.createChannel', () => {
     expect(channelDB.deleteChannel).toHaveBeenCalledWith(ChannelId);
     expect(smartCollectionsDB.delete).toHaveBeenCalledWith(collectionId(1));
   });
+
+  test.each([
+    ['random', shuffleRequest],
+    ['time', classicTvDayRequest([0, 12 * Hour])],
+  ] as const)(
+    'turns on rebuild each cycle for a %s slot channel',
+    async (type, request) => {
+      const { service, channelDB, lineupLock, slotCycleBoundaryService } =
+        makeService();
+
+      await service.createChannel(request);
+
+      expect(channelDB.updateLineup).toHaveBeenCalledWith(
+        ChannelId,
+        expect.objectContaining({ type, rebuildEachCycle: true }),
+      );
+      expect(lineupLock.run).toHaveBeenCalledWith(
+        ChannelId,
+        expect.any(Function),
+      );
+      expect(slotCycleBoundaryService.initializeChannel).toHaveBeenCalledWith(
+        ChannelId,
+      );
+      expect(channelDB.updateLineup.mock.invocationCallOrder[0]).toBeLessThan(
+        slotCycleBoundaryService.initializeChannel.mock
+          .invocationCallOrder[0] ?? 0,
+      );
+    },
+  );
+
+  test('skips the first cycle build when the lineup fails', async () => {
+    const { service, channelDB, slotCycleBoundaryService } = makeService();
+    channelDB.updateLineup.mockRejectedValueOnce(new Error('bad schedule'));
+
+    await expect(service.createChannel(shuffleRequest)).rejects.toThrow(
+      'bad schedule',
+    );
+
+    expect(slotCycleBoundaryService.initializeChannel).not.toHaveBeenCalled();
+  });
+
+  test('deletes the channel and collections when the first cycle fails', async () => {
+    const { service, smartCollectionsDB, channelDB, slotCycleBoundaryService } =
+      makeService();
+    slotCycleBoundaryService.initializeChannel.mockRejectedValueOnce(
+      new Error('worker failed'),
+    );
+
+    await expect(service.createChannel(shuffleRequest)).rejects.toThrow(
+      'worker failed',
+    );
+
+    expect(channelDB.deleteChannel).toHaveBeenCalledWith(ChannelId);
+    expect(smartCollectionsDB.delete).toHaveBeenCalledWith(collectionId(1));
+  });
 });
 
 describe('AutoChannelService.previewContent', () => {
@@ -542,6 +618,16 @@ describe('AutoChannelService.previewContent', () => {
     expect(preview.totalDurationMs).toBe(1500);
     expect(preview.byType).toMatchObject({ movie: 1, episode: 1, track: 0 });
     expect(preview.sampleIds).toEqual(['m1', 'e1']);
+  });
+
+  test('counts every program type, so the response passes its schema', async () => {
+    const { service } = makeService({
+      searchPages: [[{ id: 'm1', type: 'movie', duration: 1000 }]],
+    });
+
+    const preview = await service.previewContent({});
+
+    expect(ContentPreviewResponseSchema.safeParse(preview).success).toBe(true);
   });
 
   test('scopes the search filter to the query', async () => {

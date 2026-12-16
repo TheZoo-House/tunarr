@@ -73,6 +73,7 @@ const StringFields = [
   'library_id',
   'title',
   'show_title',
+  'season_title',
 ] as const;
 
 const StringField = createToken({
@@ -401,6 +402,7 @@ export const virtualFieldToIndexField: Record<string, string> = {
   // TODO: Make grouping-tyhpe specific subdocs
   show_genre: 'grandparent.genres',
   show_title: 'grandparent.title',
+  season_title: 'parent.title',
   show_tags: 'grandparent.tags',
   show_studio: 'grandparent.studio',
   grandparent_genre: 'grandparent.genres',
@@ -1467,6 +1469,39 @@ export function searchFilterToString(input: SearchFilter): string {
 
       return `${key} ${op} ${valueString}`;
     }
+  }
+}
+
+const PRETTY_INDENT = '  ';
+
+// Multi-line form of searchFilterToString for display. It adds parentheses
+// in the same places, so both forms parse to the same filter.
+export function searchFilterToPrettyString(
+  input: SearchFilter,
+  indent: string = '',
+): string {
+  switch (input.type) {
+    case 'op': {
+      if (input.children.length === 0) {
+        return '';
+      }
+      if (input.children.length === 1) {
+        return searchFilterToPrettyString(input.children[0], indent);
+      }
+      const op = input.op.toUpperCase();
+      if (input.grouped) {
+        const inner = indent + PRETTY_INDENT;
+        const body = input.children
+          .map((child) => searchFilterToPrettyString(child, inner))
+          .join(`\n${inner}${op} `);
+        return `(\n${inner}${body}\n${indent})`;
+      }
+      return input.children
+        .map((child) => searchFilterToPrettyString(child, indent))
+        .join(`\n${indent}${op} `);
+    }
+    case 'value':
+      return searchFilterToString(input);
   }
 }
 

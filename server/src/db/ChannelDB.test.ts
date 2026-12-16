@@ -1204,12 +1204,12 @@ test('auto-skip credits persists, survives omitted fields and restores manual li
   const customShowId = v4();
   when(customShows.getShowPrograms(customShowId)).thenResolve([program]);
   const helper = new SlotSchedulerHelper(
-    drizzle,
     instance(customShows),
     instance(mock<FillerDB>()),
     instance(programs),
     instance(mock<SmartCollectionsDB>()),
     channelDb,
+    drizzle,
   );
   const timeSchedule = TimeSlotScheduleSchema.parse({
     type: 'time',
