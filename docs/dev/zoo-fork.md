@@ -20,6 +20,14 @@ git switch -c "zoo/sync-$upstream_tag" origin/main
 git merge --no-ff "refs/upstream/tags/$upstream_tag^{commit}"
 ```
 
+When upstream adds migrations, renumber the Zoo migration by hand so it comes
+after them, as the v2026.12.0 sync did with `0060_auto_skip_credits.sql`: move
+its SQL file, journal entry and snapshot, and keep its key
+(`migration1791922388`) in the migration provider. Do not run
+`pnpm resolve-migrations` on it. That script regenerates the migration under a
+new key, and Zoo databases that already applied the old key then refuse to
+start because they hold a migration the build does not know.
+
 Inspect the resulting Zoo diff against the fetched upstream commit. Preserve
 the applied database migration and journal identity, credit-skip playback,
 explicit source spans, quick Plex scans, and sparse-subtitle HLS behavior. Reconcile overlapping
