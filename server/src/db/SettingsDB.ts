@@ -315,6 +315,10 @@ export class SettingsDB extends ITypedEventEmitter implements ISettingsDB {
     return this.db.write();
   }
 
+  async reload() {
+    await this.db.read();
+  }
+
   // private handleFileChanges(path: string) {
   //   const watcher = chokidar.watch(path, {
   //     persistent: false,

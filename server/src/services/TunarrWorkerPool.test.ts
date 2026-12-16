@@ -168,25 +168,50 @@ describe('TunarrWorkerPool', () => {
   });
 });
 
-describe('TunarrWorkerPool task timeouts', () => {
-  const pools: TunarrWorkerPool[] = [];
+const pools: TunarrWorkerPool[] = [];
 
-  afterEach(async () => {
-    await Promise.all(pools.splice(0).map((pool) => pool.shutdown(100)));
-  });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(pools.splice(0).map((pool) => pool.shutdown(100)));
+});
 
-  async function startedPool() {
-    const subprocess = makeSubprocessService();
-    const pool = new TunarrWorkerPool(subprocess.service);
-    pools.push(pool);
-    pool.start();
-    await pool.allReady();
-    const [first] = subprocess.created;
-    if (first === undefined) {
-      throw new Error('The pool started no workers');
-    }
-    return { subprocess, pool, first };
+async function startedPool() {
+  const subprocess = makeSubprocessService();
+  const pool = new TunarrWorkerPool(subprocess.service);
+  pools.push(pool);
+  pool.start();
+  await pool.allReady();
+  const [first] = subprocess.created;
+  if (first === undefined) {
+    throw new Error('The pool started no workers');
   }
+  return { subprocess, pool, first };
+}
+
+// The first task on a fresh pool goes to worker 0.
+async function postedTo(worker: FakeWorker) {
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalled());
+  const [request] = worker.postMessage.mock.lastCall ?? [];
+  if (!request) {
+    throw new Error('Nothing was posted to the worker');
+  }
+  return request.requestId;
+}
+
+const ignore = () => {};
+
+describe('TunarrWorkerPool task timeouts', () => {
+  test('a task queued without a deadline keeps its worker', async () => {
+    const { pool, first } = await startedPool();
+    first.hang = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    pool.queueTask({ type: 'status' }, null).catch(ignore);
+    await postedTo(first);
+    vi.advanceTimersByTime(24 * 60 * 60 * 1_000);
+
+    expect(first.terminate).not.toHaveBeenCalled();
+  });
 
   test('a timed-out task frees its worker for later tasks', async () => {
     const { subprocess, pool, first } = await startedPool();
@@ -249,6 +274,49 @@ describe('TunarrWorkerPool task timeouts', () => {
 
     expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1);
     expect(replacement?.terminate).toHaveBeenCalled();
+  });
+});
+
+describe('TunarrWorkerPool task signals and events', () => {
+  test('aborting a task sends the cancel to the worker running it', async () => {
+    const { subprocess, pool, first } = await startedPool();
+    first.hang = true;
+    const controller = new AbortController();
+
+    pool
+      .queueTask({ type: 'status' }, null, { signal: controller.signal })
+      .catch(ignore);
+    const requestId = await postedTo(first);
+    controller.abort();
+
+    expect(first.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'cancel', targetRequestId: requestId }),
+    );
+    for (const other of subprocess.created.slice(1)) {
+      expect(other.postMessage).not.toHaveBeenCalled();
+    }
+  });
+
+  test("a worker's task event reaches only that task's handler", async () => {
+    const { pool, first } = await startedPool();
+    first.hang = true;
+    const onEvent = vi.fn();
+
+    pool.queueTask({ type: 'status' }, null, { onEvent }).catch(ignore);
+    const requestId = await postedTo(first);
+    const event = {
+      kind: 'scanProgress',
+      id: 'library-1',
+      percentComplete: 40,
+    };
+    first.emit('message', { type: 'task-event', requestId, event });
+    first.emit('message', {
+      type: 'task-event',
+      requestId: 'another-task',
+      event: { kind: 'scanEnd', id: 'library-2' },
+    });
+
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith(event);
   });
 });
 

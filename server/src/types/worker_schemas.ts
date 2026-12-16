@@ -49,11 +49,46 @@ export type WorkerScheduleSlotsRequest = z.infer<
   typeof WorkerScheduleSlotsRequest
 >;
 
+export const ScanTargetSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('library'),
+    libraryId: z.string(),
+    force: z.boolean(),
+    pathFilter: z.string().optional(),
+    quick: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal('media-source'),
+    mediaSourceId: z.string(),
+    force: z.boolean(),
+    pathFilter: z.string().optional(),
+  }),
+]);
+
+export type ScanTarget = z.infer<typeof ScanTargetSchema>;
+
+export const WorkerScanRequest = BaseWorkerRequest.extend({
+  type: z.literal('scan'),
+  target: ScanTargetSchema,
+});
+
+export type WorkerScanRequest = z.infer<typeof WorkerScanRequest>;
+
+// Sent by the pool, not by queueTask callers: it aborts the running task with
+// the given request ID. The worker handles it outside its task queue and does
+// not reply.
+export const WorkerCancelRequest = BaseWorkerRequest.extend({
+  type: z.literal('cancel'),
+  targetRequestId: z.string(),
+});
+
 export const WorkerRequest = z.discriminatedUnion('type', [
   WorkerRestartRequest,
   WorkerStatusRequest,
   WorkerScheduleTimeSlotsRequest,
   WorkerScheduleSlotsRequest,
+  WorkerScanRequest,
+  WorkerCancelRequest,
 ]);
 
 export type WorkerRequest = z.infer<typeof WorkerRequest>;
@@ -66,6 +101,28 @@ export const WorkerEvent = z.object({
 
 export type WorkerEvent = z.infer<typeof WorkerEvent>;
 
+export const ScanProgressEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('scanStart'), id: z.string() }),
+  z.object({
+    kind: z.literal('scanProgress'),
+    id: z.string(),
+    percentComplete: z.number(),
+  }),
+  z.object({ kind: z.literal('scanEnd'), id: z.string() }),
+]);
+
+export type ScanProgressEvent = z.infer<typeof ScanProgressEventSchema>;
+
+// Progress a worker reports for one of its running tasks. The pool hands it to
+// the onEvent callback the task was queued with.
+export const WorkerTaskEvent = z.object({
+  type: z.literal('task-event'),
+  requestId: z.string(),
+  event: ScanProgressEventSchema,
+});
+
+export type WorkerTaskEvent = z.infer<typeof WorkerTaskEvent>;
+
 const WorkerErrorReply = z.object({
   type: z.literal('error'),
   message: z.string(),
@@ -74,6 +131,10 @@ const WorkerErrorReply = z.object({
 });
 
 export type WorkerErrorReply = z.infer<typeof WorkerErrorReply>;
+
+const WorkerScanReply = z.object({
+  type: z.literal('scan'),
+});
 
 const WorkerStatusReply = z.object({
   type: z.literal('status'),
@@ -113,6 +174,7 @@ export const WorkerSuccessReply = z.object({
     WorkerStatusReply,
     WorkerTimeSlotScheduleReply,
     WorkerSlotScheduleReply,
+    WorkerScanReply,
   ]),
 });
 
@@ -127,6 +189,7 @@ export type WorkerReply = z.infer<typeof WorkerReply>;
 
 export const WorkerMessage = z.discriminatedUnion('type', [
   WorkerEvent,
+  WorkerTaskEvent,
   WorkerReply,
 ]);
 
@@ -137,4 +200,6 @@ export const WorkerRequestToResponse = {
   restart: z.void(),
   'time-slots': WorkerTimeSlotScheduleReply,
   'schedule-slots': WorkerSlotScheduleReply,
+  scan: WorkerScanReply,
+  cancel: z.void(),
 } as const;

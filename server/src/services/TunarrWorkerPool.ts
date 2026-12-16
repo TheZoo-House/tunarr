@@ -9,7 +9,10 @@ import type { StrictOmit } from 'ts-essentials';
 import { match, P } from 'ts-pattern';
 import { v4 } from 'uuid';
 import type z from 'zod/v4';
-import type { IWorkerPool } from '../interfaces/IWorkerPool.ts';
+import type {
+  IWorkerPool,
+  QueueTaskOptions,
+} from '../interfaces/IWorkerPool.ts';
 import { ScheduleValidationError } from '../types/errors.ts';
 
 import type {
@@ -167,6 +170,7 @@ export class TunarrWorkerPool implements IWorkerPool {
   #consecutiveRestarts: number[] = Array<number>(numWorkers).fill(0);
   #last = 0;
   #listeners = new Map<string, Future<unknown>>();
+  #eventHandlers = new Map<string, NonNullable<QueueTaskOptions['onEvent']>>();
   #outstandingByIndex = new Map<number, string[]>();
   #startPromises: Promise<boolean>[] = [];
 
@@ -242,7 +246,11 @@ export class TunarrWorkerPool implements IWorkerPool {
   async queueTask<
     Req extends StrictOmit<WorkerRequest, 'requestId'>,
     Out = z.infer<(typeof WorkerRequestToResponse)[Req['type']]>,
-  >(request: Req, timeout: number = 60_000): Promise<Out> {
+  >(
+    request: Req,
+    timeout: number | null = 60_000,
+    options: QueueTaskOptions = {},
+  ): Promise<Out> {
     const requestId = v4();
     const reqWithId: WorkerRequest = { ...request, requestId };
     const fut = new Future<Out>();
@@ -263,6 +271,9 @@ export class TunarrWorkerPool implements IWorkerPool {
             requestId,
           );
           this.#listeners.set(reqWithId.requestId, fut as Future<unknown>);
+          if (options.onEvent) {
+            this.#eventHandlers.set(requestId, options.onEvent);
+          }
           this.#outstandingByIndex.set(
             idx,
             this.#outstandingByIndex.get(idx)?.concat([requestId]) ?? [
@@ -278,11 +289,32 @@ export class TunarrWorkerPool implements IWorkerPool {
       });
     });
 
-    const timer = setTimeout(
-      () => this.timeOutTask(requestId, idx, worker, timeout),
-      timeout,
-    );
-    return fut.promise.finally(() => clearTimeout(timer));
+    const timer =
+      timeout === null
+        ? undefined
+        : setTimeout(
+            () => this.timeOutTask(requestId, idx, worker, timeout),
+            timeout,
+          );
+
+    // The cancel goes to the worker that holds the task, not round-robin.
+    const cancel = () => {
+      worker.postMessage({
+        type: 'cancel',
+        requestId: v4(),
+        targetRequestId: requestId,
+      } satisfies WorkerRequest);
+    };
+    if (options.signal?.aborted) {
+      cancel();
+    }
+    options.signal?.addEventListener('abort', cancel, { once: true });
+
+    return fut.promise.finally(() => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', cancel);
+      this.#eventHandlers.delete(requestId);
+    });
   }
 
   private timeOutTask(
@@ -365,6 +397,9 @@ export class TunarrWorkerPool implements IWorkerPool {
             pooled.ready = true;
           }
           fut.resolve();
+        })
+        .with({ type: 'task-event' }, ({ requestId, event }) => {
+          this.#eventHandlers.get(requestId)?.(event);
         })
         .with({ type: P.union('success', 'error') }, (reply) => {
           this.logger.debug(

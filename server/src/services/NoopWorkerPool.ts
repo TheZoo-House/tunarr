@@ -1,7 +1,10 @@
 import { inject, injectable } from 'inversify';
 import type { StrictOmit } from 'ts-essentials';
 import type { z } from 'zod/v4';
-import type { IWorkerPool } from '../interfaces/IWorkerPool.ts';
+import type {
+  IWorkerPool,
+  QueueTaskOptions,
+} from '../interfaces/IWorkerPool.ts';
 
 import type {
   WorkerRequest,
@@ -13,6 +16,7 @@ import {
 } from '../util/env.ts';
 import { InjectLogger } from '../util/inject.ts';
 import type { Logger } from '../util/logging/LoggerFactory.ts';
+import { MediaScanRunner } from './scanner/MediaScanRunner.ts';
 import { SlotSchedulerService } from './scheduling/RandomSlotSchedulerService.ts';
 import { TimeSlotSchedulerService } from './scheduling/TimeSlotSchedulerService.ts';
 
@@ -30,6 +34,8 @@ export class NoopWorkerPool implements IWorkerPool {
     private timeSlotSchedulerService: TimeSlotSchedulerService,
     @inject(SlotSchedulerService)
     private slotSchedulerService: SlotSchedulerService,
+    @inject(MediaScanRunner)
+    private scanRunner: MediaScanRunner,
   ) {}
 
   start(): void {
@@ -51,7 +57,11 @@ export class NoopWorkerPool implements IWorkerPool {
   async queueTask<
     Req extends StrictOmit<WorkerRequest, 'requestId'>,
     Out = z.infer<(typeof WorkerRequestToResponse)[Req['type']]>,
-  >(request: Req, _timeout?: number): Promise<Out> {
+  >(
+    request: Req,
+    _timeout?: number | null,
+    options: QueueTaskOptions = {},
+  ): Promise<Out> {
     const workerRequest = request as WorkerRequest;
     switch (workerRequest.type) {
       case 'status':
@@ -79,6 +89,17 @@ export class NoopWorkerPool implements IWorkerPool {
           type: workerRequest.type,
         } as Out;
       }
+      // Scanners on this thread update the progress service directly, so
+      // there are no progress events to forward.
+      case 'scan':
+        await this.scanRunner.run(
+          workerRequest.target,
+          options.signal ?? new AbortController().signal,
+        );
+        return { type: 'scan' } as Out;
+      // The scan's signal reaches it directly. Nothing to route.
+      case 'cancel':
+        return void 0 as Out;
     }
   }
 }
