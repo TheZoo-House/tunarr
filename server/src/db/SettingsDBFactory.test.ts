@@ -70,6 +70,24 @@ describe('SettingsDBFactory', () => {
     expect(await fs.readdir(dir)).toEqual(['settings.json']);
   });
 
+  test("a worker's reload picks up settings the main thread saved", async () => {
+    const MainSettingsDBFactory = await loadFactory();
+    const main = new MainSettingsDBFactory(options).get();
+    vi.resetModules();
+    threadState.isMainThread = false;
+    const worker = new (await loadFactory())(options).get();
+
+    await main.updateSettings('ffmpeg', {
+      ...main.ffmpegSettings(),
+      ffprobeExecutablePath: '/opt/ffmpeg/bin/ffprobe',
+    });
+    await worker.reload();
+
+    expect(worker.ffmpegSettings().ffprobeExecutablePath).toBe(
+      '/opt/ffmpeg/bin/ffprobe',
+    );
+  });
+
   describe('recovering a damaged settings file', () => {
     const readWritten = async () =>
       JSON.parse(await fs.readFile(settingsPath, 'utf-8')) as {

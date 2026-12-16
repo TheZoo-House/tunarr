@@ -26,6 +26,10 @@ export interface ISettingsDB extends events.EventEmitter<SettingsChangeEvents> {
 
   needsLegacyMigration(): boolean;
 
+  // Rereads the settings file. A worker thread keeps its own copy of the
+  // settings, and the main thread's updates only reach it through the file.
+  reload(): Promise<void>;
+
   getAll(): DeepReadonly<SettingsFile>;
 
   clientId(): string;

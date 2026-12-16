@@ -6,16 +6,24 @@ import { parentPort } from 'worker_threads';
 import { TypedError, unwrapError } from '../types/errors.ts';
 import { Result } from '../types/result.ts';
 import type {
+  ScanProgressEvent,
   WorkerReply,
+  WorkerScanRequest,
   WorkerScheduleSlotsRequest,
   WorkerScheduleTimeSlotsRequest,
   WorkerSuccessReply,
+  WorkerTaskEvent,
   WorkerTimeSlotScheduleReply,
 } from '../types/worker_schemas.ts';
 import { WorkerRequest, type WorkerEvent } from '../types/worker_schemas.ts';
+import type { ISettingsDB } from '../db/interfaces/ISettingsDB.ts';
+import type { MediaSourceApiFactory } from '../external/MediaSourceApiFactory.ts';
+import { KEYS } from '../types/inject.ts';
 import { InjectLogger } from '../util/inject.ts';
 import type { Logger } from '../util/logging/LoggerFactory.ts';
 import { SlotSchedulerService } from './scheduling/RandomSlotSchedulerService.ts';
+import { MediaScanRunner } from './scanner/MediaScanRunner.ts';
+import { MediaSourceProgressService } from './scanner/MediaSourceProgressService.ts';
 import { TimeSlotSchedulerService } from './scheduling/TimeSlotSchedulerService.ts';
 
 export function extractRequestId(message: unknown): string | undefined {
@@ -34,6 +42,7 @@ export function extractRequestId(message: unknown): string | undefined {
 @injectable()
 export class TunarrWorker {
   #queue: PQueue;
+  #scans = new Map<string, AbortController>();
 
   @InjectLogger() declare private readonly logger: Logger;
 
@@ -42,6 +51,13 @@ export class TunarrWorker {
     private timeSlotSchedulerService: TimeSlotSchedulerService,
     @inject(SlotSchedulerService)
     private slotSchedulerService: SlotSchedulerService,
+    @inject(MediaScanRunner)
+    private scanRunner: MediaScanRunner,
+    @inject(MediaSourceProgressService)
+    private progressService: MediaSourceProgressService,
+    @inject(KEYS.SettingsDB) private settingsDB: ISettingsDB,
+    @inject(KEYS.MediaSourceApiFactory)
+    private mediaSourceApiFactory: () => MediaSourceApiFactory,
   ) {
     // How many tasks the worker pool can handle simultaneously
     // TODO: Make this configurable
@@ -78,11 +94,28 @@ export class TunarrWorker {
       return;
     }
 
+    const request = parsed.data;
+    switch (request.type) {
+      case 'cancel':
+        this.#scans.get(request.targetRequestId)?.abort();
+        return;
+      // A scan can run for hours. It stays out of the task queue so it never
+      // holds a slot that schedule requests need.
+      case 'scan':
+        this.handleScan(request).catch(console.error);
+        return;
+      case 'status':
+      case 'time-slots':
+      case 'schedule-slots':
+      case 'restart':
+        break;
+    }
+
     this.#queue
       .add(async () => {
-        const requestId = parsed.data.requestId;
+        const requestId = request.requestId;
 
-        switch (parsed.data.type) {
+        switch (request.type) {
           case 'status':
             this.sendSuccessReply(requestId, {
               type: 'status',
@@ -90,14 +123,54 @@ export class TunarrWorker {
             });
             break;
           case 'time-slots':
-            return this.handleTimeSlots(parsed.data);
+            return this.handleTimeSlots(request);
           case 'schedule-slots':
-            return this.handleSlots(parsed.data);
+            return this.handleSlots(request);
           case 'restart':
-            process.exit(parsed.data.code ?? 1);
+            process.exit(request.code ?? 1);
         }
       })
       .catch(console.error);
+  }
+
+  private async handleScan(req: WorkerScanRequest) {
+    const controller = new AbortController();
+    this.#scans.set(req.requestId, controller);
+
+    // The scanners report progress to this thread's progress service. The
+    // parent's copy is the one the UI reads, so each change is sent there.
+    const forward = (event: ScanProgressEvent) =>
+      parentPort?.postMessage({
+        type: 'task-event',
+        requestId: req.requestId,
+        event,
+      } satisfies WorkerTaskEvent);
+    const onStart = (id: string) => forward({ kind: 'scanStart', id });
+    const onProgress = (id: string, percentComplete: number) =>
+      forward({ kind: 'scanProgress', id, percentComplete });
+    const onEnd = (id: string) => forward({ kind: 'scanEnd', id });
+    this.progressService.on('scanStart', onStart);
+    this.progressService.on('scanProgress', onProgress);
+    this.progressService.on('scanEnd', onEnd);
+
+    // The main thread may have changed settings such as the ffprobe path, or
+    // a media source's URL or token, since this worker last read them.
+    const result = await Result.attemptAsync(async () => {
+      await this.settingsDB.reload();
+      this.mediaSourceApiFactory().clearCachedClients();
+      await this.scanRunner.run(req.target, controller.signal);
+    }).finally(() => {
+      this.#scans.delete(req.requestId);
+      this.progressService.off('scanStart', onStart);
+      this.progressService.off('scanProgress', onProgress);
+      this.progressService.off('scanEnd', onEnd);
+    });
+
+    if (result.isFailure()) {
+      this.replyWithError(req.requestId, result.error);
+      return;
+    }
+    this.sendSuccessReply(req.requestId, { type: 'scan' });
   }
 
   private async handleTimeSlots(req: WorkerScheduleTimeSlotsRequest) {

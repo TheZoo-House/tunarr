@@ -48,6 +48,7 @@ import type { GenericMediaSourceMusicLibraryScanner } from './scanner/MediaSourc
 import type { GenericMediaSourceMusicVideoLibraryScanner } from './scanner/MediaSourceMusicVideoScanner.ts';
 import type { GenericMediaSourceOtherVideoLibraryScanner } from './scanner/MediaSourceOtherVideoScanner.ts';
 import { EmptyTrashService } from './EmptyTrashService.ts';
+import { MediaScanRunner } from './scanner/MediaScanRunner.ts';
 import { MediaSourceProgressService } from './scanner/MediaSourceProgressService.ts';
 import { MediaSourceScanCoordinator } from './scanner/MediaSourceScanCoordinator.ts';
 import type {
@@ -229,6 +230,7 @@ export const ServicesModule = new ContainerModule(({ bind }) => {
   bind(MediaSourceProgressService).toSelf().inSingletonScope();
   bind(EmptyTrashService).toSelf().inSingletonScope();
   bind(MediaSourceScanCoordinator).toSelf().inSingletonScope();
+  bind(MediaScanRunner).toSelf().inSingletonScope();
 
   bind(CelEvaluationService).toSelf().inSingletonScope();
   bind(StreamSelectionProfileResolver).toSelf().inSingletonScope();

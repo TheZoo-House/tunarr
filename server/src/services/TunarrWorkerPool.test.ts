@@ -168,25 +168,50 @@ describe('TunarrWorkerPool', () => {
   });
 });
 
-describe('TunarrWorkerPool task timeouts', () => {
-  const pools: TunarrWorkerPool[] = [];
+const pools: TunarrWorkerPool[] = [];
 
-  afterEach(async () => {
-    await Promise.all(pools.splice(0).map((pool) => pool.shutdown(100)));
-  });
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(pools.splice(0).map((pool) => pool.shutdown(100)));
+});
 
-  async function startedPool() {
-    const subprocess = makeSubprocessService();
-    const pool = new TunarrWorkerPool(subprocess.service);
-    pools.push(pool);
-    pool.start();
-    await pool.allReady();
-    const [first] = subprocess.created;
-    if (first === undefined) {
-      throw new Error('The pool started no workers');
-    }
-    return { subprocess, pool, first };
+async function startedPool() {
+  const subprocess = makeSubprocessService();
+  const pool = new TunarrWorkerPool(subprocess.service);
+  pools.push(pool);
+  pool.start();
+  await pool.allReady();
+  const [first] = subprocess.created;
+  if (first === undefined) {
+    throw new Error('The pool started no workers');
   }
+  return { subprocess, pool, first };
+}
+
+// The first task on a fresh pool goes to worker 0.
+async function postedTo(worker: FakeWorker) {
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalled());
+  const [request] = worker.postMessage.mock.lastCall ?? [];
+  if (!request) {
+    throw new Error('Nothing was posted to the worker');
+  }
+  return request.requestId;
+}
+
+const ignore = () => {};
+
+describe('TunarrWorkerPool task timeouts', () => {
+  test('a task queued without a deadline keeps its worker', async () => {
+    const { pool, first } = await startedPool();
+    first.hang = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    pool.queueTask({ type: 'status' }, null).catch(ignore);
+    await postedTo(first);
+    vi.advanceTimersByTime(24 * 60 * 60 * 1_000);
+
+    expect(first.terminate).not.toHaveBeenCalled();
+  });
 
   test('a timed-out task frees its worker for later tasks', async () => {
     const { subprocess, pool, first } = await startedPool();
@@ -197,7 +222,7 @@ describe('TunarrWorkerPool task timeouts', () => {
       /timeout/i,
     );
 
-    // One task per slot, so the timed-out worker's slot is used again.
+    // The pool skips the timed-out slot until its replacement is ready.
     for (let i = 0; i < workerCount; i++) {
       await expect(pool.queueTask({ type: 'status' }, 5_000)).resolves.toEqual({
         type: 'status',
@@ -206,7 +231,11 @@ describe('TunarrWorkerPool task timeouts', () => {
     }
 
     expect(first.terminate).toHaveBeenCalledTimes(1);
-    expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1);
+    await vi.waitFor(
+      () =>
+        expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1),
+      { timeout: 3_000 },
+    );
   }, 15_000);
 
   test('tasks queued behind a timed-out task are released', async () => {
@@ -249,6 +278,90 @@ describe('TunarrWorkerPool task timeouts', () => {
 
     expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1);
     expect(replacement?.terminate).toHaveBeenCalled();
+  });
+});
+
+describe('TunarrWorkerPool task placement', () => {
+  // A deadline task behind a scan's multi-second SQLite calls could time out,
+  // and the timeout terminates the worker, scan included. The pool size comes
+  // from the CPU count, so this needs a second worker to place tasks on.
+  test('tasks with a deadline skip a worker running a task without one', async (ctx) => {
+    const { subprocess, pool, first } = await startedPool();
+    if (subprocess.created.length < 2) {
+      ctx.skip('needs a second worker to place tasks on');
+    }
+    first.hang = true;
+
+    pool.queueTask({ type: 'status' }, null).catch(ignore);
+    await postedTo(first);
+    const others = subprocess.created.slice(1);
+    for (let i = 0; i < others.length * 2; i++) {
+      await pool.queueTask({ type: 'status' }, 5_000);
+    }
+
+    expect(first.postMessage).toHaveBeenCalledOnce();
+  });
+
+  // When every worker runs a scan, a deadline task has to share one. Missing
+  // the deadline there must not throw the scan away.
+  test('a missed deadline keeps a worker that runs a task without one', async () => {
+    const { subprocess, pool } = await startedPool();
+    for (const worker of subprocess.created) {
+      worker.hang = true;
+      pool.queueTask({ type: 'status' }, null).catch(ignore);
+      await postedTo(worker);
+    }
+
+    await expect(pool.queueTask({ type: 'status' }, 50)).rejects.toThrow(
+      /timeout/i,
+    );
+
+    for (const worker of subprocess.created) {
+      expect(worker.terminate).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('TunarrWorkerPool task signals and events', () => {
+  test('aborting a task sends the cancel to the worker running it', async () => {
+    const { subprocess, pool, first } = await startedPool();
+    first.hang = true;
+    const controller = new AbortController();
+
+    pool
+      .queueTask({ type: 'status' }, null, { signal: controller.signal })
+      .catch(ignore);
+    const requestId = await postedTo(first);
+    controller.abort();
+
+    expect(first.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'cancel', targetRequestId: requestId }),
+    );
+    for (const other of subprocess.created.slice(1)) {
+      expect(other.postMessage).not.toHaveBeenCalled();
+    }
+  });
+
+  test("a worker's task event reaches only that task's handler", async () => {
+    const { pool, first } = await startedPool();
+    first.hang = true;
+    const onEvent = vi.fn();
+
+    pool.queueTask({ type: 'status' }, null, { onEvent }).catch(ignore);
+    const requestId = await postedTo(first);
+    const event = {
+      kind: 'scanProgress',
+      id: 'library-1',
+      percentComplete: 40,
+    };
+    first.emit('message', { type: 'task-event', requestId, event });
+    first.emit('message', {
+      type: 'task-event',
+      requestId: 'another-task',
+      event: { kind: 'scanEnd', id: 'library-2' },
+    });
+
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith(event);
   });
 });
 

@@ -3,20 +3,19 @@ import { E_ALREADY_LOCKED, tryAcquire } from 'async-mutex';
 import { inject, injectable } from 'inversify';
 import PQueue from 'p-queue';
 import { MediaSourceDB } from '../../db/mediaSourceDB.ts';
-import type { MediaSourceType } from '../../db/schema/base.ts';
+import type { IWorkerPool } from '../../interfaces/IWorkerPool.ts';
 import { ReconcileProgramDurationsTask } from '../../tasks/ReconcileProgramDurationsTask.ts';
 import { autoFactoryKey, KEYS } from '../../types/inject.ts';
-import { Result } from '../../types/result.ts';
-import type { Maybe } from '../../types/util.ts';
+import type {
+  ScanProgressEvent,
+  ScanTarget,
+} from '../../types/worker_schemas.ts';
 import { trackWork } from '../../util/activeWork.ts';
 import { InjectLogger } from '../../util/inject.ts';
 import type { Logger } from '../../util/logging/LoggerFactory.ts';
 import { EntityMutex } from '../EntityMutex.ts';
 import { GlobalScheduler } from '../Scheduler.ts';
-import type { GenericExternalCollectionScanner } from './ExternalCollectionScanner.ts';
-import type { GenericLocalMediaSourceScannerFactory } from './FileSystemScanner.ts';
 import { MediaSourceProgressService } from './MediaSourceProgressService.ts';
-import type { GenericMediaSourceScannerFactory } from './MediaSourceScanner.ts';
 
 @injectable()
 export class MediaSourceScanCoordinator {
@@ -28,16 +27,10 @@ export class MediaSourceScanCoordinator {
   constructor(
     @inject(MediaSourceDB) private mediaSourceDB: MediaSourceDB,
     @inject(EntityMutex) private entityMutex: EntityMutex,
-    @inject(KEYS.MediaSourceLibraryScanner)
-    private scannerFactory: GenericMediaSourceScannerFactory,
-    @inject(KEYS.LocalMediaSourceScanner)
-    private localScannerFactory: GenericLocalMediaSourceScannerFactory,
     @inject(MediaSourceProgressService)
     private progressService: MediaSourceProgressService,
-    @inject(KEYS.ExternalCollectionScannerFactory)
-    private collectionScannerFactory: (
-      sourceType: MediaSourceType,
-    ) => Maybe<GenericExternalCollectionScanner>,
+    @inject(KEYS.WorkerPoolFactory)
+    private workerPoolProvider: () => IWorkerPool,
     @inject(autoFactoryKey(ReconcileProgramDurationsTask))
     private reconcileDurationsTaskFactory: () => ReconcileProgramDurationsTask,
   ) {}
@@ -66,46 +59,17 @@ export class MediaSourceScanCoordinator {
         await this.entityMutex.getLockForMediaSource(mediaSource),
       );
       const releaser = await lock.acquire();
-      const scanner = Result.attempt(() =>
-        this.localScannerFactory(mediaSource.mediaType!),
-      ).orNull();
-
-      if (!scanner) {
-        this.logger.error(
-          'Could not create scanner for media source: %O',
-          mediaSource,
-        );
-        return false;
-      }
-
-      this.progressService.scanQueued(mediaSource.uuid);
-      const controller = new AbortController();
-      MediaSourceScanCoordinator.signalById.set(mediaSource.uuid, controller);
-      MediaSourceScanCoordinator.queue
-        .add(() =>
-          trackWork(`Media source scan: ${mediaSource.name}`, async () => {
-            try {
-              controller.signal.addEventListener('abort', () => {
-                scanner.cancel();
-              });
-              await scanner.scan({ mediaSource, force: forceScan, pathFilter });
-            } finally {
-              releaser();
-            }
-          }),
-        )
-        .catch((e) =>
-          this.logger.error(
-            e,
-            'Error scanning media source %s',
-            mediaSource.uuid,
-          ),
-        )
-        .finally(() => {
-          MediaSourceScanCoordinator.signalById.delete(mediaSource.uuid);
-          this.reconcileProgramDurations();
-        });
-
+      this.enqueue(
+        mediaSource.uuid,
+        `Media source scan: ${mediaSource.name}`,
+        {
+          kind: 'media-source',
+          mediaSourceId: mediaSource.uuid,
+          force: forceScan,
+          pathFilter,
+        },
+        releaser,
+      );
       return true;
     } catch (e) {
       if (e === E_ALREADY_LOCKED) {
@@ -160,54 +124,18 @@ export class MediaSourceScanCoordinator {
         await this.entityMutex.getLockForLibrary(library),
       );
       const releaser = await lock.acquire();
-      const scanner = Result.attempt(() =>
-        this.scannerFactory(mediaSourceType, library.mediaType),
-      ).orNull();
-
-      if (!scanner) {
-        this.logger.error('Could not create scanner for library: %O', library);
-        return false;
-      }
-
-      const collectionScanner = this.collectionScannerFactory(
-        library.mediaSource.type,
+      this.enqueue(
+        library.uuid,
+        `Library scan: ${library.name}`,
+        {
+          kind: 'library',
+          libraryId: library.uuid,
+          force: forceScan,
+          pathFilter,
+          quick,
+        },
+        releaser,
       );
-
-      this.progressService.scanQueued(library.uuid);
-      const controller = new AbortController();
-      MediaSourceScanCoordinator.signalById.set(library.uuid, controller);
-      MediaSourceScanCoordinator.queue
-        .add(() =>
-          trackWork(`Library scan: ${library.name}`, async () => {
-            try {
-              controller.signal.addEventListener('abort', () => {
-                scanner.cancel(library.uuid);
-              });
-              await scanner.scan({
-                library,
-                force: forceScan,
-                pathFilter,
-                quick,
-              });
-              if (collectionScanner) {
-                await collectionScanner.scanLibrary({
-                  libraryId: library.uuid,
-                  force: forceScan,
-                });
-              }
-            } finally {
-              releaser();
-            }
-          }),
-        )
-        .catch((e) =>
-          this.logger.error(e, 'Error scanning library %s', library.uuid),
-        )
-        .finally(() => {
-          MediaSourceScanCoordinator.signalById.delete(library.uuid);
-          this.reconcileProgramDurations();
-        });
-
       return true;
     } catch (e) {
       if (e === E_ALREADY_LOCKED) {
@@ -223,6 +151,64 @@ export class MediaSourceScanCoordinator {
         );
       }
       return false;
+    }
+  }
+
+  /**
+   * Runs the scan through the worker pool, so with the pool on its database
+   * work stays off the thread that serves streams. The worker reports scan
+   * progress back as task events; without the pool the scan runs here and
+   * updates the progress service directly.
+   */
+  private enqueue(
+    id: string,
+    label: string,
+    target: ScanTarget,
+    releaser: () => void,
+  ) {
+    this.progressService.scanQueued(id);
+    const controller = new AbortController();
+    MediaSourceScanCoordinator.signalById.set(id, controller);
+    MediaSourceScanCoordinator.queue
+      .add(() =>
+        trackWork(label, async () => {
+          try {
+            await this.workerPoolProvider().queueTask(
+              { type: 'scan', target },
+              null,
+              {
+                signal: controller.signal,
+                onEvent: (event) => this.applyProgress(event),
+              },
+            );
+          } finally {
+            releaser();
+          }
+        }),
+      )
+      .catch((e) => this.logger.error(e, 'Error scanning %s', id))
+      .finally(() => {
+        MediaSourceScanCoordinator.signalById.delete(id);
+        // A worker that died mid-scan never reports the end, and a scan that
+        // failed before it started never reports anything.
+        if (this.progressService.getScanProgress(id).state !== 'not_scanning') {
+          this.progressService.scanEnded(id);
+        }
+        this.reconcileProgramDurations();
+      });
+  }
+
+  private applyProgress(event: ScanProgressEvent) {
+    switch (event.kind) {
+      case 'scanStart':
+        return this.progressService.scanStarted(event.id);
+      case 'scanProgress':
+        return this.progressService.scanProgress(
+          event.id,
+          event.percentComplete,
+        );
+      case 'scanEnd':
+        return this.progressService.scanEnded(event.id);
     }
   }
 

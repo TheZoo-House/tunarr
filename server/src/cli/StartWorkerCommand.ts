@@ -5,6 +5,7 @@ import type { ServerOptions } from '../globals.ts';
 import { setServerOptionsUnchecked } from '../globals.ts';
 import { MeilisearchService } from '../services/MeilisearchService.ts';
 import { TunarrWorker } from '../services/TunarrWorker.ts';
+import { logUncaughtErrors } from '../util/logUncaughtErrors.ts';
 import type { GenerateOpenApiCommandArgs } from './GenerateOpenApiCommand.ts';
 import type { GlobalArgsType } from './types.ts';
 
@@ -39,6 +40,7 @@ export const StartWorkerCommand: CommandModule<
     // The unchecked setter is required: `setServerOptions` is `once()`-guarded
     // and the middleware has already spent it.
     setServerOptionsUnchecked(serverOptions);
+    logUncaughtErrors();
 
     // A worker is not a server. It does not migrate the database, generate the
     // guide, run fixers, register cron jobs or refresh libraries — the parent

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaSourceId } from '../db/schema/base.ts';
+import type { IWorkerPool } from '../interfaces/IWorkerPool.ts';
+import type { ScanTarget } from '../types/worker_schemas.ts';
 import { SubtitleExtractorTask } from './SubtitleExtractorTask.ts';
 
 vi.mock('@/util/logging/LoggerFactory.js', () => {
@@ -35,6 +37,8 @@ vi.mock('../util/fsUtil.ts', () => ({
 }));
 
 const MEDIA_SOURCE_ID = 'media-source-1' as MediaSourceId;
+type SubtitlesTarget = Extract<ScanTarget, { kind: 'subtitles' }>;
+
 const PROGRAM_ID = 'program-1';
 const CHANNEL_ID = 'channel-1';
 const CUSTOM_SHOW_ID = 'custom-show-1';
@@ -170,6 +174,12 @@ function makeHarness(opts: {
   );
   const getProgramById = vi.fn((_id: string) => Promise.resolve(dbProgram));
 
+  // Runs the extraction in-process, as the worker would.
+  const workerPool = {
+    queueTask: vi.fn(({ target }: { target: SubtitlesTarget }) =>
+      task.extractPrograms(target.programs, target.channelIds),
+    ),
+  };
   const task = new SubtitleExtractorTask(
     {
       get: () => Promise.resolve({}),
@@ -218,10 +228,12 @@ function makeHarness(opts: {
       getAllFillerIds: () => Promise.resolve(['filler-1']),
       getFillerPrograms,
     } as never,
+    () => workerPool as unknown as IWorkerPool,
   );
 
   return {
     task,
+    workerPool,
     getChannelGuides,
     mayPickSubtitles,
     fillerListMayPickSubtitles,
@@ -640,5 +652,28 @@ describe('SubtitleExtractorTask external subtitle top-up', () => {
     expect(ticksAtEachProgram).toEqual(
       [...new Set(ticksAtEachProgram)].sort((a, b) => a - b),
     );
+  });
+
+  // The program reads, downloads and extraction would block streams on the
+  // HTTP thread. Only the guide walk, which needs this thread's lineups,
+  // stays here.
+  it('picks programs from the guide and extracts them on a worker', async () => {
+    const harness = makeHarness({ subtitles: [] });
+    harness.workerPool.queueTask.mockResolvedValueOnce(undefined);
+
+    await run(harness);
+
+    expect(harness.workerPool.queueTask).toHaveBeenCalledWith(
+      {
+        type: 'scan',
+        target: {
+          kind: 'subtitles',
+          programs: [{ programId: PROGRAM_ID, mediaSourceId: MEDIA_SOURCE_ID }],
+          channelIds: [CHANNEL_ID],
+        },
+      },
+      null,
+    );
+    expect(harness.getProgramById).not.toHaveBeenCalled();
   });
 });

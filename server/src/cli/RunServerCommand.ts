@@ -14,7 +14,7 @@ import {
   getNumericEnvVar,
   TUNARR_ENV_VARS,
 } from '../util/env.ts';
-import { LoggerFactory } from '../util/logging/LoggerFactory.ts';
+import { logUncaughtErrors } from '../util/logUncaughtErrors.ts';
 import type { GlobalArgsType } from './types.ts';
 
 const trustProxySchema = z.stringbool().or(z.coerce.number()).or(z.string());
@@ -68,15 +68,7 @@ export const RunServerCommand: CommandModule<GlobalArgsType, ServerArgsType> = {
     // port precedence - env var -> argument -> settings
     setServerOptions({ ...opts, port: portToUse });
 
-    process.on('uncaughtException', (err) => {
-      console.error(err, 'Uncaught exception');
-      LoggerFactory.root.flush();
-    });
-
-    process.on('unhandledRejection', (err) => {
-      console.error(err, 'Uncaught exception');
-      LoggerFactory.root.flush();
-    });
+    logUncaughtErrors();
 
     // Hard fail without database connection.
     assert(!!container.get<DBAccess>(DBAccess).db);
