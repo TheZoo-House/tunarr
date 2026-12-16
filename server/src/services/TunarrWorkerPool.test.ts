@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { cpus } from 'node:os';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 // container.ts and TunarrWorkerPool.ts import each other. Entering the graph at
 // the pool leaves the class in its temporal dead zone when the container tries
@@ -231,7 +232,12 @@ describe('TunarrWorkerPool task timeouts', () => {
     }
 
     expect(first.terminate).toHaveBeenCalledTimes(1);
-    expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1);
+    // The pool skips the slot while its replacement starts.
+    await vi.waitFor(
+      () =>
+        expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1),
+      { timeout: 3_000 },
+    );
   }, 15_000);
 
   test('tasks queued behind a timed-out task are released', async () => {
@@ -275,6 +281,28 @@ describe('TunarrWorkerPool task timeouts', () => {
     expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1);
     expect(replacement?.terminate).toHaveBeenCalled();
   });
+});
+
+describe('TunarrWorkerPool task placement', () => {
+  // A deadline task behind a scan's multi-second SQLite calls could time out,
+  // and the timeout terminates the worker, scan included. The pool size comes
+  // from the CPU count, so this needs a second worker to place tasks on.
+  test.runIf(cpus().length > 1)(
+    'tasks with a deadline skip a worker running a task without one',
+    async () => {
+      const { subprocess, pool, first } = await startedPool();
+      first.hang = true;
+
+      pool.queueTask({ type: 'status' }, null).catch(ignore);
+      await postedTo(first);
+      const others = subprocess.created.slice(1);
+      for (let i = 0; i < others.length * 2; i++) {
+        await pool.queueTask({ type: 'status' }, 5_000);
+      }
+
+      expect(first.postMessage).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe('TunarrWorkerPool task signals and events', () => {

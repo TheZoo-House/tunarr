@@ -76,6 +76,10 @@ export class MediaScanRunner {
 
     const scanner = this.scannerFactory(sourceType, library.mediaType);
     signal.addEventListener('abort', () => scanner.cancel(library.uuid));
+    // A cancel that arrived during the lookup above has already fired.
+    if (signal.aborted) {
+      return;
+    }
     await scanner.scan({
       library,
       force: target.force,
@@ -108,6 +112,10 @@ export class MediaScanRunner {
 
     const scanner = this.localScannerFactory(mediaSource.mediaType);
     signal.addEventListener('abort', () => scanner.cancel());
+    // A cancel that arrived during the lookup above has already fired.
+    if (signal.aborted) {
+      return;
+    }
     await scanner.scan({
       mediaSource,
       force: target.force,

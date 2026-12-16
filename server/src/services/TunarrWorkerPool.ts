@@ -172,6 +172,8 @@ export class TunarrWorkerPool implements IWorkerPool {
   #listeners = new Map<string, Future<unknown>>();
   #eventHandlers = new Map<string, NonNullable<QueueTaskOptions['onEvent']>>();
   #outstandingByIndex = new Map<number, string[]>();
+  // Tasks queued without a deadline: scans, syncs and subtitle extraction.
+  #longTasks = new Set<string>();
   #startPromises: Promise<boolean>[] = [];
 
   @InjectLogger() declare private readonly logger: Logger;
@@ -256,9 +258,9 @@ export class TunarrWorkerPool implements IWorkerPool {
     const fut = new Future<Out>();
     const { idx, worker } = await retry(async () => {
       return this.#mu.runExclusive(() => {
-        const idx = this.#last;
+        const idx = this.nextWorkerIndex();
         const pooled = this.#pool[idx];
-        this.#last = (this.#last + 1) % this.#pool.length;
+        this.#last = (idx + 1) % this.#pool.length;
         if (pooled === undefined) {
           throw new Error(`Worker at ${idx} has not been created yet`);
         }
@@ -271,6 +273,9 @@ export class TunarrWorkerPool implements IWorkerPool {
             requestId,
           );
           this.#listeners.set(reqWithId.requestId, fut as Future<unknown>);
+          if (timeout === null) {
+            this.#longTasks.add(requestId);
+          }
           if (options.onEvent) {
             this.#eventHandlers.set(requestId, options.onEvent);
           }
@@ -314,7 +319,30 @@ export class TunarrWorkerPool implements IWorkerPool {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', cancel);
       this.#eventHandlers.delete(requestId);
+      this.#longTasks.delete(requestId);
     });
+  }
+
+  /**
+   * Round-robin, skipping workers that run a task without a deadline. Such a
+   * task blocks its worker on SQLite for seconds at a time, so a task with a
+   * deadline queued behind it can time out, and the timeout terminates the
+   * worker and the long task with it.
+   */
+  private nextWorkerIndex() {
+    const count = this.#pool.length;
+    for (let offset = 0; offset < count; offset++) {
+      const idx = (this.#last + offset) % count;
+      const busy = this.#outstandingByIndex
+        .get(idx)
+        ?.some((id) => this.#longTasks.has(id));
+      if (this.#pool[idx]?.ready && !busy) {
+        return idx;
+      }
+    }
+    // ponytail: every worker is busy, so share one. A one-worker pool always
+    // lands here; a dedicated scan worker would fix it if that matters.
+    return this.#last;
   }
 
   private timeOutTask(

@@ -18,6 +18,7 @@ import {
 import { findIndex, isError, last, map, replace, slice } from 'lodash-es';
 import { SqliteDatabaseBackup } from './backup/SqliteDatabaseBackup.ts';
 import { FloorWholeMsPlugin } from './floorWholeMsPlugin.ts';
+import { withImmediateTransactions } from './immediateTransactions.ts';
 import {
   resolveSlowQueryThresholdMs,
   truncateSql,
@@ -53,9 +54,14 @@ class Connection {
       dbName: name,
     });
     this.sqlite = this.withSlowQueryLog(
-      new Sqlite(name, {
-        timeout: 5000,
-      }),
+      withImmediateTransactions(
+        new Sqlite(name, {
+          // Worker threads write through their own connections, so a
+          // transaction can wait for another thread's batch to commit. Waiting
+          // stalls this thread; giving up fails the write.
+          timeout: 30_000,
+        }),
+      ),
     );
 
     // Write to a separate WAL file, reads continue from main database
