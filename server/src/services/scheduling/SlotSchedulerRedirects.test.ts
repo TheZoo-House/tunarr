@@ -52,7 +52,7 @@ function makeHelper() {
     programDB,
     smartCollectionsDB,
     channelDB,
-    // Read only for channels that auto-skip credits, which these never do.
+    // Read only for requests that auto-skip credits, which these never are.
     {} as DrizzleDBAccess,
   );
 }
