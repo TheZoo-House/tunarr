@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events';
-import { cpus } from 'node:os';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 // container.ts and TunarrWorkerPool.ts import each other. Entering the graph at
 // the pool leaves the class in its temporal dead zone when the container tries
@@ -223,7 +222,7 @@ describe('TunarrWorkerPool task timeouts', () => {
       /timeout/i,
     );
 
-    // One task per slot, so the timed-out worker's slot is used again.
+    // The pool skips the timed-out slot until its replacement is ready.
     for (let i = 0; i < workerCount; i++) {
       await expect(pool.queueTask({ type: 'status' }, 5_000)).resolves.toEqual({
         type: 'status',
@@ -232,7 +231,6 @@ describe('TunarrWorkerPool task timeouts', () => {
     }
 
     expect(first.terminate).toHaveBeenCalledTimes(1);
-    // The pool skips the slot while its replacement starts.
     await vi.waitFor(
       () =>
         expect(subprocess.createWorker).toHaveBeenCalledTimes(workerCount + 1),
@@ -287,22 +285,41 @@ describe('TunarrWorkerPool task placement', () => {
   // A deadline task behind a scan's multi-second SQLite calls could time out,
   // and the timeout terminates the worker, scan included. The pool size comes
   // from the CPU count, so this needs a second worker to place tasks on.
-  test.runIf(cpus().length > 1)(
-    'tasks with a deadline skip a worker running a task without one',
-    async () => {
-      const { subprocess, pool, first } = await startedPool();
-      first.hang = true;
+  test('tasks with a deadline skip a worker running a task without one', async (ctx) => {
+    const { subprocess, pool, first } = await startedPool();
+    if (subprocess.created.length < 2) {
+      ctx.skip('needs a second worker to place tasks on');
+    }
+    first.hang = true;
 
+    pool.queueTask({ type: 'status' }, null).catch(ignore);
+    await postedTo(first);
+    const others = subprocess.created.slice(1);
+    for (let i = 0; i < others.length * 2; i++) {
+      await pool.queueTask({ type: 'status' }, 5_000);
+    }
+
+    expect(first.postMessage).toHaveBeenCalledOnce();
+  });
+
+  // When every worker runs a scan, a deadline task has to share one. Missing
+  // the deadline there must not throw the scan away.
+  test('a missed deadline keeps a worker that runs a task without one', async () => {
+    const { subprocess, pool } = await startedPool();
+    for (const worker of subprocess.created) {
+      worker.hang = true;
       pool.queueTask({ type: 'status' }, null).catch(ignore);
-      await postedTo(first);
-      const others = subprocess.created.slice(1);
-      for (let i = 0; i < others.length * 2; i++) {
-        await pool.queueTask({ type: 'status' }, 5_000);
-      }
+      await postedTo(worker);
+    }
 
-      expect(first.postMessage).toHaveBeenCalledOnce();
-    },
-  );
+    await expect(pool.queueTask({ type: 'status' }, 50)).rejects.toThrow(
+      /timeout/i,
+    );
+
+    for (const worker of subprocess.created) {
+      expect(worker.terminate).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe('TunarrWorkerPool task signals and events', () => {

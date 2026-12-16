@@ -333,16 +333,21 @@ export class TunarrWorkerPool implements IWorkerPool {
     const count = this.#pool.length;
     for (let offset = 0; offset < count; offset++) {
       const idx = (this.#last + offset) % count;
-      const busy = this.#outstandingByIndex
-        .get(idx)
-        ?.some((id) => this.#longTasks.has(id));
-      if (this.#pool[idx]?.ready && !busy) {
+      if (this.#pool[idx]?.ready && !this.runsLongTask(idx)) {
         return idx;
       }
     }
-    // ponytail: every worker is busy, so share one. A one-worker pool always
-    // lands here; a dedicated scan worker would fix it if that matters.
+    // Every worker runs a long task, so one has to share. A missed deadline
+    // there does not terminate the worker (see timeOutTask).
     return this.#last;
+  }
+
+  private runsLongTask(idx: number) {
+    return (
+      this.#outstandingByIndex
+        .get(idx)
+        ?.some((id) => this.#longTasks.has(id)) ?? false
+    );
   }
 
   private timeOutTask(
@@ -367,6 +372,17 @@ export class TunarrWorkerPool implements IWorkerPool {
     // other tasks and starts a replacement.
     const pooled = this.#pool[idx];
     if (pooled === undefined || pooled.worker !== worker) {
+      return;
+    }
+    // A worker running a scan blocks on SQLite for seconds at a time, which
+    // explains the miss. Terminating it would throw the scan away.
+    if (this.runsLongTask(idx)) {
+      this.logger.warn(
+        'Worker %d missed the %d ms deadline for request %s while it runs a scan or sync. Keeping it.',
+        idx,
+        timeout,
+        requestId,
+      );
       return;
     }
     pooled.ready = false;

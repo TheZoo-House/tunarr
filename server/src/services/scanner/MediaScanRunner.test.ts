@@ -20,15 +20,20 @@ function makeRunner(scan: () => Promise<void>) {
     mediaType: 'movies',
     mediaSource,
   });
+  const getById = vi.fn().mockResolvedValue({
+    uuid: 'local-1',
+    type: 'local',
+    mediaType: 'movies',
+  });
   const runner = new MediaScanRunner(
-    { getLibrary } as unknown as MediaSourceDB,
+    { getLibrary, getById } as unknown as MediaSourceDB,
     (() => scanner) as unknown as GenericMediaSourceScannerFactory,
     (() => scanner) as unknown as GenericLocalMediaSourceScannerFactory,
     () => collectionScanner as unknown as GenericExternalCollectionScanner,
     {} as never,
     () => ({}) as never,
   );
-  return { runner, scanner, collectionScanner, getLibrary };
+  return { runner, scanner, collectionScanner, getLibrary, getById };
 }
 
 describe('MediaScanRunner', () => {
@@ -57,17 +62,27 @@ describe('MediaScanRunner', () => {
 
   // The library lookup takes seconds on a slow disk, and the scanner only
   // listens for a cancel once it exists.
-  test('a scan cancelled while its library loads never runs', async () => {
-    const controller = new AbortController();
-    const { runner, scanner, getLibrary } = makeRunner(() => Promise.resolve());
-    const library = await getLibrary();
-    getLibrary.mockImplementationOnce(() => {
-      controller.abort();
-      return Promise.resolve(library);
-    });
+  test.each([
+    ['library', target, 'getLibrary'],
+    [
+      'local media source',
+      { kind: 'media-source', mediaSourceId: 'local-1', force: false },
+      'getById',
+    ],
+  ] as const)(
+    'a %s scan cancelled while it loads never runs',
+    async (_kind, scanTarget, lookup) => {
+      const controller = new AbortController();
+      const harness = makeRunner(() => Promise.resolve());
+      const loaded: unknown = await harness[lookup]();
+      harness[lookup].mockImplementationOnce(() => {
+        controller.abort();
+        return Promise.resolve(loaded);
+      });
 
-    await runner.run(target, controller.signal);
+      await harness.runner.run(scanTarget, controller.signal);
 
-    expect(scanner.scan).not.toHaveBeenCalled();
-  });
+      expect(harness.scanner.scan).not.toHaveBeenCalled();
+    },
+  );
 });

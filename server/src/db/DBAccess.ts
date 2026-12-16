@@ -1,3 +1,4 @@
+import { isMainThread } from 'node:worker_threads';
 import type { TunarrMigrationInfo } from '@/migration/DrizzleMigrator.js';
 import { DrizzleMigrator } from '@/migration/DrizzleMigrator.js';
 import { attempt, isNonEmptyString } from '@/util/index.js';
@@ -53,13 +54,16 @@ class Connection {
       className: Connection.name,
       dbName: name,
     });
-    this.sqlite = this.withSlowQueryLog(
-      withImmediateTransactions(
+    // The slow-query log goes inside, so it also times a wait for the write
+    // lock at the start of a transaction.
+    this.sqlite = withImmediateTransactions(
+      this.withSlowQueryLog(
         new Sqlite(name, {
-          // Worker threads write through their own connections, so a
-          // transaction can wait for another thread's batch to commit. Waiting
-          // stalls this thread; giving up fails the write.
-          timeout: 30_000,
+          // Worker threads write through their own connections, so a write can
+          // wait for another thread's batch to commit. A worker can afford to
+          // wait. The main thread serves streams, and its wait blocks them, so
+          // it gives up sooner.
+          timeout: isMainThread ? 5_000 : 30_000,
         }),
       ),
     );
