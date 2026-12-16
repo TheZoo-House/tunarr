@@ -7,6 +7,7 @@ import type {
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import type { CustomShowDB } from '../../db/CustomShowDB.ts';
+import type { DrizzleDBAccess } from '../../db/schema/index.ts';
 import type { FillerDB } from '../../db/FillerListDB.ts';
 import type { IChannelDB } from '../../db/interfaces/IChannelDB.ts';
 import type { ProgramDB } from '../../db/ProgramDB.ts';
@@ -51,6 +52,8 @@ function makeHelper() {
     programDB,
     smartCollectionsDB,
     channelDB,
+    // Read only for channels that auto-skip credits, which these never do.
+    {} as DrizzleDBAccess,
   );
 }
 
