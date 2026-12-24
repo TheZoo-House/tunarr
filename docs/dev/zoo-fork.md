@@ -38,7 +38,7 @@ a merge commit.
 
 ## Publish a Zoo image
 
-Dispatch Release through GitHub Scheduler with the next Zoo CalVer tag and
+Dispatch Release through Pipeline with the next Zoo CalVer tag and
 the exact commit on `main`. For the first release after an upstream sync,
 the version must advance beyond the previously shipped Zoo image and the
 adopted upstream version. The workflow reuses a successful Build on that
